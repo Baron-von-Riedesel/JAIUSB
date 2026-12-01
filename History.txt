@@ -1,4 +1,9 @@
 
+  v1.3, 
+
+  - unknown cmdline options are displayed.
+  - cmdline option /SD added.
+
   v1.2, 25.11.2026
 
   - fixed: CHS access with invalid arguments caused a GPF.
@@ -9,6 +14,7 @@
   - conventional memory usage reduced to 2.5 kB.
   - disks mounted by the BIOS are adopted.
   - partitions that DOS cannot handle ( NTFS, exFAT ) will get a drive letter.
+  - cmdline option /NOPOLL added.
 
   v1.0, 12.11.2026
 

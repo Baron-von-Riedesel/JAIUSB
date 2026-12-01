@@ -67,7 +67,7 @@ $(OUTD)\platjlm.obj: src\jlm\platjlm.c
 	@$(WATCOM)\binnt\wcc386 -bt=windows $(COPT) $(COPTD) -I$(JEMMINC) src\jlm\platjlm.c
 
 $(OUTD)\jlment.obj: src\jlm\jlment.asm $(OUTD)\winapi.inc
-	@jwasm -q -I$(JEMMINC) $(AOPTD) -I$(OUTD) -Fl$* -Fo$* src/jlm/jlment.asm
+	@jwasm -q -DJLM -I$(JEMMINC) $(AOPTD) -I$(OUTD) -Fl$* -Fo$* src/jlm/jlment.asm
 
 $(OUTD)\$(NAME2): src\jlm\jlmstor.asm $(OUTD)\winapi.inc
 	@jwasm -q -mz -D?MZ -DJLM -DPKG_USB $(AOPTD) -I$(OUTD) -Fl$(OUTD)/JAIUSB.lst -Fo$(OUTD)/JAIUSB.SYS src/jlm/jlmstor.asm

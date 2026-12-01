@@ -60,6 +60,7 @@
   /NVME
   /NONVME   NVMe controllers behind tunnels: also take over the one the BIOS
             started.
+  /SD       shutdown USB controllers if Ctrl-Alt-Del is pressed.
 
 
   4. Hints
@@ -74,6 +75,8 @@
    If the so-called "legacy support" is disabled and no PS/2 keyboard is
   attached, be aware that you won't be able to navigate in a GRUB or MS-DOS
   boot menu, since USB keyboards will work only after JAIUSB has been loaded.
+   If running on a notebook and mouse behaves erratically, it might be
+  necessary to disable touchpad support with option /NOTP.
 
    Partitions that DOS cannot handle ( NTFS, exFAT ) get a drive letter. DOS
   will see them as a tiny FAT16 readonly disk, the label will tell the file
@@ -99,6 +102,11 @@
   winapi.h to winapi.inc, hence it's only needed if file winapi.h has been
   changed. It's a Win32 binary, but may run in DOS with the help of the HX
   DOS extender.
+   Makefile will create JAIUCORE.DLL, JAIUSB.SYS and JAIINFO.EXE.
+
+   File DAIUSB.mak is also supplied. It creates a non-JLM variant called
+  DAIUSB.SYS that may run in real-mode or with other EMMs like MS EMM386.
+  So this variant is closer to the original approach of WinUSB.
 
 
   7. License

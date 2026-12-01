@@ -206,6 +206,7 @@ REP_IO      EQU (1 SHL REP_IO_BIT)
 
 ;--- messages
 SYSTEM_EXIT EQU 5
+SYS_CRITICAL_EXIT EQU 6
 DEVICE_REBOOT_NOTIFY EQU 17h
 
 ;--------------------------------------------------------------------------

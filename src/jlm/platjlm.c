@@ -283,7 +283,7 @@ static struct wincbx *cbx(void)
     return (struct wincbx *)((u8 *)cb + sizeof( struct wincb ));
 }
 
-/* write aux packets - read in jlmstor, aux_deliver */
+/* write aux packets to cbx.pk[] - read in jlmstor, aux_deliver */
 
 static void aux_packets(void)
 {
@@ -325,6 +325,8 @@ int plat_aux_irq(void)
     }
     return 1;
 }
+
+/* called on ent_init() & ent_resume() */
 
 static void aux_start(void)
 {

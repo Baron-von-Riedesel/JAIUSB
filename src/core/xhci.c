@@ -1040,7 +1040,7 @@ static void bios_release(u8 *cap, u32 maplen)
         if (v == 0xFFFFFFFFUL) break;
         if ((v & 0xFF) == 1) {
             if (RD32(c + 4) & 0x2000UL) {
-                WR8(c + 3, 0);
+                WR8(c + 3, 0);   /* JAIUSB: after this write the system may hang */
                 kprintf("xhci: controller back to the BIOS\n");
             }
             return;

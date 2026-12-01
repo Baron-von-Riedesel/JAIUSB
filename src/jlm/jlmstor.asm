@@ -25,19 +25,19 @@ _DATA ends
 	option casemap:none
 	.386
 
-;--- these 5 settings must match those in jlment.asm!
+;--- these 6 settings must match those in jlment.asm!
 KQV86    equ 0	;1=process kbd queue in v86-mode (irq 1/12 handler)
 POLLV86  equ 0	;1=poll in v86-mode, 0=poll in PL0
 IRQV86   equ 0	;1=handle USB interrupts in v86-mode
 INT15V86 equ 1	;1=handle int 15h, ah=C2h in v86-mode, 0=not impl yet!
 I13BIOSV86 equ 0;1=take over disks mounted by BIOS
+TPMODEV86 equ 0	;1=support touchpad mode for irq 12
 
 WINAWARE equ 0	;1=check Win3/Win9x startup/exit and support int 33h
 WIN30    equ 0	;1=support for Win 3.0 DOSX
 ?STKRQ   equ 0	;1=stack switch on DOS request (no switch if stack's in use)
 ?STKIRQ  equ 0	;1=stack switch on IRQs (disables reentrancy)
 DEFERRED equ 0	;1=defer IRQs if status is unsafe
-TPMODE   equ 0	;1=support touchpad mode for irq 12
 PROTI13  equ 0	;1=protect int 13h
 
 ifdef PKG_USB
@@ -101,13 +101,13 @@ hdr     dd -1
 ifdef PKG_AUDIO
         dw 8000h                ; character device
         dw strategy
-        dw interrupt
+intrvec dw do_init
 hdr_units:
         db 'WINAUD$ '
 else
         dw 08C2h                ; block, 32-bit sectors, generic IOCTL, IOCTL query, removable
         dw strategy
-        dw interrupt
+intrvec dw do_init
 hdr_units db 1
         db HDRNAME
 endif
@@ -134,7 +134,7 @@ ifdef PKG_USB
  if KQV86
 	@DefOV OLD09
  endif
- if TPMODE or KQV86
+ if TPMODEV86 or KQV86
 	@DefOV OLD74
  endif
  if INT15V86
@@ -226,8 +226,8 @@ endif
 if PROTI13
 in13            db 0            ; nesting of BIOS disk calls
 endif
-if TPMODE or POLLV86
-auxdeliv        db 0
+if TPMODEV86 or POLLV86
+auxdeliv        db 0            ; 1=currently inside aux_deliver()
 endif
 if ?STKIRQ
 irq_onstk       db 0
@@ -236,7 +236,7 @@ if ?STKRQ
 rq_onstk        db 0
 endif
                 align 4
-if DEFERRED or TPMODE
+if DEFERRED
 indos_ptr       dd 0            ; DOS InDOS flag (critical error flag at -1)
 endif
 if ?STKRQ
@@ -318,12 +318,8 @@ if ?STKRQ
         sti
 endif
         push es
-        push bx
+        push ebx
         les bx, [cs:reqptr]
-        cmp [es:bx].RPHDR.Cmd, 0
-        jne .notinit
-        jmp do_init
-.notinit:
 ifndef PKG_USB
         test word ptr [cs:cb.flags], CBF_CHARDEV
         jz .blockreq
@@ -339,7 +335,6 @@ if WINAWARE
         jne .fail
 endif
         push eax
-        push ebx
         mov ax, es
         movzx eax, ax
         shl eax, 4
@@ -347,7 +342,6 @@ endif
         add ebx, eax
         mov ax, FN_DOS
         call callcore
-        pop ebx
         pop eax
         jc .fail
         jmp .done
@@ -368,7 +362,7 @@ endif
 if KQV86
         call [cs:pkq_drain]	;DOS driver interrupt proc
 endif        
-        pop bx
+        pop ebx
         pop es
 if ?STKRQ
         ret
@@ -440,6 +434,10 @@ int15 proc
         cmp ah, 0C2h
         jne .chain
  ifdef PKG_USB
+;--- ax=C200: enable/disable mouse interface (BH=1/0)
+;---    C201: reset (returns values in BX)
+;---    C205: initialize (BH=size)
+;---    C207: set device handler
         cmp al, 07h
         jne .n7
         mov word ptr [cs:cbx.cbfn+0], bx
@@ -456,21 +454,20 @@ int15 proc
         cmp al, 05h
         jne .dev
 .off:
-;        and word ptr [cs:cb.flags], ~CBF_AUXBIOS
-        and word ptr [cs:cb.flags], NOT CBF_AUXBIOS
+        and word ptr [cs:cb.flags], NOT CBF_AUXBIOS ;disable BIOS pointing device
         jmp .dev
 .enab:  and word ptr [cs:cb.flags], NOT CBF_AUXBIOS
         test bh, bh
         jz .dev
-        or word ptr [cs:cb.flags], CBF_AUXBIOS
+        or word ptr [cs:cb.flags], CBF_AUXBIOS ;enable BIOS pointing device
 .dev:
  ifdef PKG_USB
         ; a touchpad of ours: the BIOS talks to it itself (its answers go to the BIOS), the
         ; core programs it again afterwards
-        test [cs:cbx.mode], 1
+        test [cs:cbx.mode], 1  ;set to 1 in platjlm.c, aux_start(), set to 0 in aux_stop()/aux_reprogram()
         jz .chain
-        inc [cs:cbx.bios]
-        call [cs:oldvecs+OLD15*4]
+        inc [cs:cbx.bios]      ;read in platjlm.c, aux_poll()
+        call [cs:oldvecs+OLD15*4] ;far call with IRET frame (flags are still pushed!)
         push bp
         mov bp,sp
         rcr word ptr [bp+6],1
@@ -874,7 +871,7 @@ endif
 ; a function (InDOS, critical error) and no BIOS disk call is in progress. DOS calls
 ; HIMEM and the BIOS from inside its functions; a mode switch in the middle of those
 ; (A20 handling, block moves, BIOS 32-bit transitions) is not safe.
-if DEFERRED or TPMODE
+if DEFERRED
 dos_safe proc
         cmp [cs:in13], 0
         jne .no
@@ -992,13 +989,13 @@ endif
 
 ifdef PKG_USB
 
- if TPMODE or KQV86
+ if TPMODEV86 or KQV86
 
 ; IRQ 12: while JAIUSB drives a PS/2 touchpad its bytes are queued for the core (decoded at
 ; once when the moment is safe, else at the next poll); the BIOS gets them during its own
 ; pointing device calls
 int74 proc
-  if TPMODE
+  if TPMODEV86
         test [cs:cbx.mode], 1   ;touchpad mode? let BIOS handle IRQ12?
         jz .bios
         cmp [cs:cbx.bios], 0    ;inside int 15h, ah=C2h?
@@ -1037,9 +1034,9 @@ int74 proc
         iret
 int74 endp
 
- endif ; TPMODE or KQV86
+ endif ; TPMODEV86 or KQV86
 
- if TPMODE
+ if TPMODEV86
 ; the core decodes the queued aux bytes now if DOS may be interrupted, then the packets go
 ; to the DOS mouse driver; all registers kept
 aux_core proc
@@ -1049,8 +1046,8 @@ aux_core proc
   endif
 ;        cmp [cs:is_busy], 0
 ;        jne .x
-        call dos_safe
-        jc .x
+;        call dos_safe
+;        jc .x
   if ?STKIRQ        
         cmp [cs:irq_onstk], 0
         jne .x
@@ -1078,7 +1075,7 @@ aux_core endp
 
  endif
 
-if TPMODE or POLLV86
+if TPMODEV86 or POLLV86
 ; packets of the core to the pointing device BIOS callback, as the BIOS's IRQ 12 handler
 ; would call it: status, X, Y, Z pushed as words, far call
 ; no register modified
@@ -1098,7 +1095,7 @@ aux_deliver proc
         mov ebx, dword ptr [cbx.pk+bx]
         inc [cbx.ptail]
         and [cbx.ptail], 15
-        test word ptr [cb.flags], CBF_AUXBIOS
+        test word ptr [cb.flags], CBF_AUXBIOS ;BIOS pointing device enabled?
         jz .l
         cmp word ptr [cbx.cbfn+2], 0
         je .l
@@ -1469,7 +1466,6 @@ endif ;PKG_DISK
 ; 4) lin adr cb, 5) mode (1=DOS,2=VxD), 6) flags, 7) lin adr mbrs
 params core_params <0, 0, 0, 0, 1, 0, 0>
 
-drv_lin         dd 0	;linear address of driver header
 xmsentry        dd 0	;XMS driver entry
 emb_handle      dw 0
 ifdef PKG_AUDIO
@@ -1496,7 +1492,7 @@ ifdef PKG_USB
  if KQV86
     @DefHK  9h, offset int09
  endif
- if TPMODE or KQV86
+ if TPMODEV86 or KQV86
     @DefHK 74h, offset int74
  endif
  if INT15V86
@@ -1528,7 +1524,7 @@ msg_noxms       db 'XMS driver (HIMEM.SYS) not loaded', 13, 10, '$'
 msg_noemb       db 'cannot allocate extended memory', 13, 10, '$'
 msg_nojlm       db COREFILE, ' not responding', 13, 10, '$'
 msg_units1      db 'drives $'
-msg_units2      db ':$'
+msg_units2      db ' : $'
 msg_nounits     db 'no drive letters assigned', 13, 10, '$'
 ifdef PKG_DISK
 msg_nodisk      db 'no disk found, not installed (/S shows the full probe log)', 13, 10, '$'
@@ -1568,7 +1564,7 @@ old13s   dd 0
  if I13BIOSV86
 wbm      winbiosmap <>
 i13req   winapireq <>
-i13stat  db 8 dup (0)   ;last status, returned by int13, ah=
+i13stat  db WIN_MAXBIOSDISKS dup (0)   ;last status, returned by int13, ah=
  else
 i13entry dd 0
  endif
@@ -2017,15 +2013,13 @@ is386 proc
         ret
 is386 endp
 
-;--- expects stack frame from interrupt proc, that is
-;--- [sp]   -> BX, ES
-;--- [sp+4] -> caller (near or far)
-;--- ES:BX  -> RP
+;--- interrupt proc when called the first time
 
-do_init proc
-        push ds
+do_init proc far uses es bx ds
+
         push cs
         pop ds
+        les bx, [reqptr]
         mov [es:bx].RP.RPUnit, 0
         mov [es:bx].RP.RPLen, 0
         mov [es:bx].RP.RPSeg, cs
@@ -2039,6 +2033,7 @@ do_init proc
         cld
         pushad
         mov [cb.drvseg], cs
+        mov [intrvec], offset interrupt
         mov dx, offset msg_banner
         call print
         ; CB defaults
@@ -2046,7 +2041,7 @@ do_init proc
         mov [cb.version], 0101h
 ;        mov byte ptr [cb.flags], CBF_BUSY
         mov [cb.size_], sizeof wincb
-        mov byte ptr [cb.mplex], WIN_MPLEX
+;        mov byte ptr [cb.mplex], WIN_MPLEX
         mov [cb.slotreq], DEFSLOTS or 80h  ; default: grows with the partitions found
         mov al, [es:bx].RP.RPDN
         mov [cb.firstdrive], al
@@ -2055,12 +2050,6 @@ do_init proc
         int 21h                ;modifies BX
         xchg al, ah
         mov [cb.dosver], ax
-        mov ax, cs
-        movzx eax, ax
-        shl eax, 4
-        mov [drv_lin], eax
-        add eax, offset cb
-        mov [cb.cb_lin], eax
         call parse_cmdline
 if 0;def PKG_USB
         ; MS-DOS 7 (Windows 95/98): the Plug and Play VxD and its port driver give the disks
@@ -2134,10 +2123,19 @@ endif
         call read_bios_mbrs
         call read_bds    ; fill cb.mounted[] array
 ;        mov byte ptr [cb.flags], CBF_DOSCORE
+        mov ax, cs
+        movzx eax, ax
+        shl eax, 4
+        mov ebx, eax
+        add eax, offset cb
+        mov [params.cb_lin], eax
+        mov [cb.cb_lin], eax
+        mov eax, ebx
+        add eax, offset mbrbuf
+        mov [params.mbr_lin], eax
 
         ; core_init(params)
         mov ax, FN_INIT
-        mov ebx, [drv_lin]
         add ebx, offset params
         call callcore
 ifdef PKG_AUDIO
@@ -2239,7 +2237,7 @@ endif
 ;        jz .nousb
 ;        mov [dos_usb], 1
         or byte ptr [cb.flags], CBF_USB
-if DEFERRED or TPMODE
+if DEFERRED
         push es
         push bx
         mov ah, 34h                     ; InDOS flag address
@@ -2327,14 +2325,8 @@ endif
 .init_ret:
         popad
 .init_exit:
-        pop ds
-        pop bx
-        pop es
-if ?STKRQ
         ret
-else
-        retf
-endif
+
 do_init endp
 
 ; AL = vector, DI = old vector slot, DX = new handler
@@ -2403,6 +2395,28 @@ hook_irqs proc
 hook_irqs endp
 
 endif
+
+;--- unknown cmdline option has been entered, display it.
+;--- option in tok.
+
+badoption proc
+        mov si,offset tok
+nextchr:
+        lodsb
+        cmp al,0
+        jz @F
+        mov dl,al
+        mov ah,2
+        int 21h
+        jmp nextchr
+@@:
+        mov dl,'?'
+        mov ah,2
+        int 21h
+        mov dx,offset msg_crlf
+        call print
+        ret
+badoption endp
 
 ; ---------------------------------------------------------------------------
 ; es:si -> cmdline
@@ -2482,15 +2496,16 @@ endif
         mov bx, offset cb.opts
 .t:     lodsd                     ;<--- check next option
         mov edx, eax
-        test edx, edx
+        test edx, edx             ;end of option list?
         jnz .t1
-        cmp bx, offset cb.opts
-        pop si
-        jne .o
-        push si
+        cmp bx, offset cb.opts    ;end of first list?
         mov si, offset optab2
         mov bx, offset cb.opts2
-        jmp .t
+        je .t                     ;restart with second list
+        call badoption
+        pop si
+        jmp .o                    ;continue to scan cmdline
+
 .t1:    xor di, di
 .cmp:   lodsb
         cmp al, [tok+di]
@@ -2544,6 +2559,8 @@ ifdef PKG_USB
         db 'PCIHP', 0
 ;        dd OPT2_DOSDISK	;obsolete
 ;        db 'DOSDISK', 0
+        dd OPT2_SHUTDOWN	;JAIUSB
+        db 'SD', 0
 ;        dd OPT2_NOPS2		;windows-only option
 ;        db 'NOPS2', 0
         dd OPT2_NOTP
@@ -2894,8 +2911,6 @@ load_core proc
         and ax, 0F000h
         mov [params.pool_phys], eax
         mov [params.pool_size], CORE_POOL
-        mov eax, [cb.cb_lin]
-        mov [params.cb_lin], eax
         clc
         ret
 .nojlm:
@@ -2927,20 +2942,24 @@ read_bios_mbrs proc
         push dx
         push cs
         pop es
-        mov ax, 0201h
         mov cx, 0001h
-        mov dh, 0
+        mov dh, 00h
+        mov ax, 201h
         int 13h
         pop dx
+        jnc @F
+        @dprintf CStr("error reading MBR of disk %X",10), dl
+        mov di,bx
+        mov cx,512/2
+        mov ax,-1
+        rep stosw
+@@:
         call bios_geom
         pop bx
         pop cx
         add bx, 512
         inc dl
         loop .l
-        mov eax, [drv_lin]
-        add eax, offset mbrbuf
-        mov [params.mbr_lin], eax
 .none:  ret
 read_bios_mbrs endp
 
@@ -3032,14 +3051,9 @@ show_units proc
         movzx cx, [cb.nunits]
         mov bl, [cb.firstdrive]
         add bl, 'A'
-.l:     mov dl, bl
-        mov ah, 02h
-        int 21h
+.l:     mov msg_units2, bl
         mov dx, offset msg_units2
         call print
-        mov dl, ' '
-        mov ah, 02h
-        int 21h
         inc bl
         loop .l
         mov dx, offset msg_crlf

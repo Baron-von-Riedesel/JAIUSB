@@ -624,13 +624,15 @@ static void match_bios(struct blkdev *d)
     if (d->shared || !cb->nbios || blk_read_abs(d, 0, 1, bounce)) return;
     c = crc32(0, bounce, 512);
     //DBG("match_bios: disk%d: first sector crc=%08lx, BIOS disks crcs:%08lx %08lx\n", disk_index(d), c, cb->biosmbr[0], cb->biosmbr[1]);
-    dprintf(("match_bios: disk%d: first sector crc=%08lx, BIOS disks crcs:%08lx %08lx\n", disk_index(d), c, cb->biosmbr[0], cb->biosmbr[1]));
-    for (k = 0; k < cb->nbios && k < WIN_MAXBIOSDISKS; k++)
+    dprintf(("match_bios: disk%d: first sector crc=%08lx\n", disk_index(d), c));
+    for (k = 0; k < cb->nbios && k < WIN_MAXBIOSDISKS; k++) {
+        dprintf(("match_bios: checking BIOS disk[%u] crc=%08lx\n", k, cb->biosmbr[k]));
         if (cb->biosmbr[k] == c) {
             d->shared = (u8)(k + 1);
             kprintf("disk%d is BIOS disk %02xh\n", disk_index(d), 0x80 + k);
             return;
         }
+    }
 }
 
 static int slot_attach(struct blkdev *d)
@@ -1068,7 +1070,7 @@ int blk_dos_request(u8 *pkt)
     case 0x19:  /* ioctl query */
     {
         u8 fn = pkt[0x0E];
-        /* japheth: added category 0x48
+        /* JAIUSB: added category 0x48
          * 0x40/0x60: set/get device parameters
          * 0x41/0x61: write/read logical device track
          * 0x42/0x62: format/verify logical device track

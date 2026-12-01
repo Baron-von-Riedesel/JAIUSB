@@ -34,6 +34,7 @@ POLLV86   equ 0
 IRQV86    equ 0
 INT15V86  equ 1	;must be 1, 0 not impl.
 I13BIOSV86 equ 0;1=handle disks mounted by BIOS in v86
+TPMODEV86 equ 0
 
 externdef c ent_init:near
 externdef c ent_dos:near
@@ -53,8 +54,11 @@ FN_RESUME       equ 6
 
 IRQ0   equ 1-POLLV86
 IRQ1   equ 1-KQV86
-IRQ12  equ 1-KQV86
+IRQ12  equ 1-(KQV86 or TPMODEV86)
 IRQPM  equ 1-IRQV86
+;--- TPMODEPM not tested yet
+;TPMODEPM equ 1-TPMODEV86
+TPMODEPM equ 0
 YIELD  equ 1	;call Yield instead of just pause
 
 	.data
@@ -109,6 +113,18 @@ is_valid:
 v86_dispatch endp
 
 ctrlproc proc
+	cmp eax, SYS_CRITICAL_EXIT
+	jz exit
+	clc
+	ret
+exit:
+	mov ecx, cb
+	test [ecx].wincb.opts2, OPT2_SHUTDOWN
+	jz noshutdown
+	push 0
+	call [vectors+FN_SHUTDOWN*4]
+	add esp, 4
+noshutdown:
 	clc
 	ret
 ctrlproc endp
@@ -152,7 +168,7 @@ Yield endp
 	.data
 
 IRQS struct
-intno  db ?	;int# or irq#
+intno  db ?
 irq    db ?
 type_  db ?
 rsvd   db ?
@@ -181,7 +197,7 @@ endif
 
 ife I13BIOSV86
 wbm      winbiosmap <>
-i13stat  db WIN_MAXBIOSDISKS dup (0)   ;last status, returned by int13, ah=
+i13stat  db WIN_MAXBIOSDISKS dup (0)   ;last status, returned by int13, ah=01
 endif
 
 	.code
@@ -220,10 +236,6 @@ int13 proc uses ebx esi edi
         je is_geom
         cmp ah, 15h
         je is_type
-if 0
-        cmp ah, 16h
-        je is_querychange
-endif
         cmp ah, 41h
         je is_edd
         cmp ah, 48h
@@ -388,20 +400,6 @@ else
 endif
         and [ebp].Client_Reg_Struc.Client_EFlags, not 1
         jmp is_ret
-
-if 0
-
-;--- AH=16h
-;--- out: AH=0, NC : no change
-;---      AH=6, C : change
-
-is_querychange:
-        @dprintf CStr("jlment: AH=16h, disk=%u",10), esi
-        btr dword ptr bUnplugged, esi
-        mov al, 6
-        jc is_err
-        jmp is_ok
-endif
 
 ;--- AH=41h
 ;--- BX=55AAh
@@ -624,6 +622,9 @@ m1:
 	ret
 unmask endp
 
+;--- standard IRQ callback;
+;--- used for USB interrupts
+
 cbirqproc proc uses edi
 	mov edi, edx
 	movzx eax, [edi].IRQS.irq
@@ -656,8 +657,17 @@ kq_drain proto c
 
 if IRQ0 or IRQ1 or IRQ12
 
+;--- callbacks for irq 0,1 and 12;
+;--- post-processing wanted here.
+;--- edx -> IRQS
+
 cbppproc proc
 
+ if TPMODEPM
+	cmp [edx].IRQS.irq, 12
+	jz is_irq12
+normal:
+ endif
 	movzx eax, [edx].IRQS.type_
 	mov eax, [eax*4-4+specialcbs]
 	mov word ptr [ebp].Client_Reg_Struc.Client_EIP, ax
@@ -668,9 +678,127 @@ cbppproc proc
 	@VMMCall Build_Int_Stack_Frame
 	clc
 	ret
+ if TPMODEPM
+;--- this is almost certainly obsolete.
+;--- the cbx.q queue handling is not entirely clear yet though...
+is_irq12:
+	mov ecx, cb
+	test [ecx].cbx.mode, 1	;touchpad mode? let BIOS handle IRQ12?
+	jz normal
+	cmp [ecx].cbx.bios, 0	;inside int 15h, ah=C2h?
+	jne normal
+	in al, 64h
+	and al, 21h
+	cmp al, 21h    ; mouse data available?
+	jne normal
+
+;--- store the data in cbx.q[];
+;--- then call the core - no post-processing.
+
+	in al, 60h
+	movzx edx, [ecx].cbx.qhead
+	mov [ecx+edx].cbx.q, al
+	inc edx
+	and edx, WIN_AUXQ - 1
+	cmp dl, [ecx].cbx.qtail
+	je @F
+	mov [ecx].cbx.qhead, dl
+@@:
+
+	mov al, 20h
+	out 0A0h, al
+	out 20h, al
+	@VMMCall Simulate_Iret
+
+	push 12
+	call ent_irq
+	add esp, 4
+
+	call aux_deliver
+	ret
+ endif    
 cbppproc endp
 
+if TPMODEPM
+
+	.data
+auxdeliv db 0
+	.code
+
+; packets of the core to the pointing device BIOS callback, as the BIOS's IRQ 12 handler
+; would call it: status, X, Y, Z pushed as words, far call
+
+aux_deliver proc
+	cmp [auxdeliv], 0
+	jne .r
+	mov [auxdeliv], 1
+	push ebx
+	push edi
+	sub esp, sizeof Client_Reg_Struc
+	mov edi, esp
+	@VMMCall Save_Client_State
+.l:
+	mov edx, cb
+	mov bl, [edx].cbx.ptail
+	cmp bl, [edx].cbx.phead
+	je .done
+	movzx ebx, bl
+	shl ebx, 2
+	mov ebx, dword ptr [edx+ebx].cbx.pk]
+	inc [edx].cbx.ptail
+	and [edx].cbx.ptail, 15
+	test word ptr [edx].cb.flags, CBF_AUXBIOS ;BIOS pointing device enabled?
+	jz .l
+	cmp word ptr [edx].cbx.cbfn+2, 0
+	je .l
+
+;--- now run v86 mouse callback code
+;--- fixme: save/restore client_state is missing
+
+	@VMMCall Begin_Nest_Exec
+	movzx edx, word ptr [ebp].Client_Reg_Struc.Client_SS
+	shr edx, 4
+	movzx ecx, word ptr [ebp].Client_Reg_Struc.Client_ESP
+	sub cx, 2*4
+	add edx, ecx
+	mov word ptr [ebp].Client_Reg_Struc.Client_ESP, cx
+	mov ah, 0
+	mov al, bl
+	shl eax, 16
+	mov al, bh
+	mov [edx+2*2], eax
+	shr ebx,16
+	mov al, bl
+	shl eax, 16
+	mov al, bh
+	mov [edx+0*2], eax
+	mov eax, cb
+	movzx ecx, word ptr [eax].cbx.cbfn+2
+	movzx edx, word ptr [eax].cbx.cbfn+0
+	@VMMCall Simulate_Far_Call    
+	@VMMCall Resume_Exec
+	add [ebp].Client_Reg_Struc.Client_ESP, 4*2
+	@VMMCall End_Nest_Exec
+	jmp .l
+.done:
+	push esi
+	lea esi, [esp+4]
+	@VMMCall Restore_Client_State
+	pop esi
+	add esp, sizeof Client_Reg_Struc
+	pop edi
+	pop ebx
+	mov [auxdeliv], 0
+.r: ret
+aux_deliver endp
+
+endif
+
+
  if IRQ0
+
+;--- irq0 post processing callback
+
 cbtmrproc proc
   if YIELD
 	cmp [dwInYield],0
@@ -687,6 +815,9 @@ cbtmrproc endp
  endif
 
  if IRQ1 or IRQ12
+
+;--- irq1 & irq12 post processing callback
+
 cbps2proc proc
 	call kq_drain
 	@VMMCall Simulate_Iret
@@ -698,6 +829,9 @@ cbps2proc endp
 endif
 
 if IRQ0 or IRQ1 or IRQ12
+
+;--- allocate callbacks for irq 0,1 and 12
+;--- those are "special" because post-processing is required.
 
 specialcb proc
  if IRQ0

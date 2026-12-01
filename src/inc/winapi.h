@@ -8,7 +8,7 @@
 #define WIN_MAGIC        0x42433357UL    /* 'WINCB' */
 #define WIN_VERSION      0x0100
 
-/* japheth: reduced MAXUNITS, since full FAT32 BPB is now stored */
+/* JAIUSB: reduced MAXUNITS, since full FAT32 BPB is now stored */
 //#define WIN_MAXUNITS     24
 #define WIN_MAXUNITS     16
 
@@ -64,15 +64,15 @@ struct bpb_s {
 };
 
 struct extbpb_s {
-    unsigned int sectors_fat;
+    unsigned int   sectors_fat;
     unsigned short extflags;
     unsigned short fsversion;
-    unsigned int startroot;
+    unsigned int   startroot;
     unsigned short fsinfo_sec;
     unsigned short bootbackup_sec;
 };
 
-struct winunit {                /* 64 bytes; japheth: added 28 */
+struct winunit {                /* 64 bytes; JAIUSB: added 28 to store ext. DPB */
     unsigned char  type;        /* UT_xxx */
     unsigned char  state;       /* US_xxx */
     unsigned char  disk;        /* core disk index (struct blkdev), 0xFF none */
@@ -87,18 +87,22 @@ struct winunit {                /* 64 bytes; japheth: added 28 */
     unsigned char  gen;         /* bumps on every media change */
     unsigned char  lba_hi;      /* partition start, bits 32-39 (disks above 2 TB) */
     //unsigned char  bpb[25];     /* 28: DOS 3.31 BPB as returned by BUILD BPB */
-    unsigned char  bpb[25+28];  /* 28: japheth: DOS extended BPB to support FAT32 */
+    unsigned char  bpb[25+28];  /* 28: JAIUSB: DOS extended BPB to support FAT32 */
     unsigned char  label[11];   /* 53: volume label */
 };
 
 /* control block flags - wincb.flags */
 #define CBF_VXD         0x0001  /* VxD active, route requests to vxd_entry */
+#ifndef JLM
 #define CBF_DOSCORE     0x0002  /* DOS core image loaded */
 #define CBF_REINIT      0x0004  /* hardware must be re-initialized by DOS core */
+#endif
 #define CBF_USB         0x0008  /* DOS core runs USB */
 #define CBF_BUSY        0x0010  /* DOS core executing */
+#ifndef JLM
 #define CBF_VCPI        0x0020  /* DOS core entered through VCPI */
 #define CBF_NOCORE      0x0040  /* DOS core failed to start */
+#endif
 #define CBF_KICK        0x0080  /* poll requested */
 #define CBF_WHEEL4      0x0100  /* inject IntelliMouse 4-byte packets */
 #define CBF_PS2INJ      0x0200  /* 8042 injection available */
@@ -163,7 +167,8 @@ struct winfw {
 #define OPT2_NOTBPCIE   0x0002  /* /NOTBPCIE : no PCIe tunnels (NVMe, xHCI behind a dock) */
 #define OPT2_NOTBUSB    0x0004  /* /NOTBUSB  : no USB3 tunnels on USB4 links */
 #define OPT2_PCIHP      0x0008  /* /PCIHP    : PCIe hot plug on every hot plug capable port, Thunderbolt or not */
-#define OPT2_DOSDISK    0x0010  /* /DOSDISK  : (WINUSB) drive letters from the DOS driver on MS-DOS 7 too */
+//#define OPT2_DOSDISK    0x0010  /* /DOSDISK  : (WINUSB) drive letters from the DOS driver on MS-DOS 7 too */
+#define OPT2_SHUTDOWN   0x0010  /* /SD  : JAIUSB, shutdown driver if Ctrl-Alt-Del pressed */
 #define OPT2_NODISK     0x0020  /* set by the DOS driver: no DOS drive letters (Windows 95/98 own the disks) */
 #define OPT2_DSP        0x0080  /* /DSP      : (WINAUDIO) HD Audio codecs through the Intel DSP (SST/SOF) too */
 #define OPT2_DMIC       0x0100  /* /DMIC     : digital microphones without an NHLT table (IPC3 firmware) */
@@ -188,7 +193,7 @@ struct wingeom {                 /* BIOS (translated) geometry of a hard disk */
     unsigned char  spt;
 };
 
-/* originally, with NASM used as assembler,
+/* JAIUSB: originally, with NASM used as assembler,
  * if offsets changed, winstor.asm had to be adjusted!
  * With JWasm, winapi.h is translated to winapi.inc by h2incx -
  * no more offset "magic numbers"!
@@ -205,22 +210,24 @@ struct wincb {                  /* lives in WINDISK.SYS / WINUSB.SYS memory (ori
     unsigned char  nfixed;      /* 18 */
     unsigned char  nslots;      /* 19 */
     unsigned long  opts;        /* 20  OPT_* */
+#ifndef JLM
     unsigned long  core_phys;   /* 24  DOS binary WINxCORE.BIN */
     unsigned long  core_size;   /* 28  DOS binary WINxCORE.BIN */
+#endif
     unsigned short irqmask;     /* 32  IRQs the DOS core wants */
     unsigned short drvseg;      /* 36-2=34 */
     unsigned short mplex;       /* 36 */
     unsigned short dosver;      /* 38 */
-    unsigned long  biosmbr[WIN_MAXBIOSDISKS];  /* 40  CRC32 of MBR for BIOS disks 80h.. */
+    unsigned long  biosmbr[WIN_MAXBIOSDISKS];  /* 40  CRC32 of MBRs for BIOS disks 80h-87h, set in core_init() */
     struct wingeom  biosgeom[WIN_MAXBIOSDISKS]; /* 72  INT 13h AH=08h geometry of BIOS disks 80h.. */
-    unsigned char  nbios;       /* 104 set by real-mode part, drives returned by int 13h */
-    unsigned char  nmounted;    /* 105 set by real-mode part; 0xff for FreeDOS, else disks mounted by BIOS (int 2F, ax=803); see mounted[] below */
+    unsigned char  nbios;       /* 104 set by real-mode part, drives returned by int 13h, max. WIN_MAXBIOSDISKS */
+    unsigned char  nmounted;    /* 105 set by real-mode part; 0xff for FreeDOS, else partitions mounted by BIOS (int 2F, ax=803); see mounted[] below */
     unsigned char  slotreq;     /* 106 requested slots (/R:n); bit 7: the default, which grows with
                                    the partitions of the removable disks found at the start */
     unsigned char  kbcstat;     /* 107 */
-    struct winmount mounted[16]; /* 108 .. 236 */
+    struct winmount mounted[16]; /* 108 .. 236 partitions */
     unsigned short bpbptr[WIN_MAXUNITS]; /* 236 .. 284 near pointers for INIT */
-    //unsigned short rsvd1[24-16]; /* japheth: since MAXUNITS is reduced */
+    //unsigned short rsvd1[24-16]; /* JAIUSB: offsets below aren't correct anymore */
     unsigned long  cb_lin;      /* 284 linear address seen by DOS core */
     unsigned long  ticks;       /* 288 */
     unsigned long  pollcnt;     /* 292 */
@@ -242,7 +249,6 @@ struct wincb {                  /* lives in WINDISK.SYS / WINUSB.SYS memory (ori
     char           vxdpath[92]; /* 356 .. 448 */
 #endif
     struct winunit units[WIN_MAXUNITS]; /* 448 .. 1984 old: 24*64=1536, new:16*92=1472, 1536-1472=64 bytes to adjust */
-    //signed char rsvd2[64];    /* japheth: added so sizeof(struct wincb) and offsets won't change */
 
     unsigned short nvmeown[8];  /* 1984 NVMe controllers (bus<<8|devfn)+1 owned by the DOS core */
     unsigned char  kq_head;     /* 2000 8042 injection queue (DOS mode) */
@@ -251,6 +257,9 @@ struct wincb {                  /* lives in WINDISK.SYS / WINUSB.SYS memory (ori
     unsigned short mb_absx;     /* 2042 tablet position 0..65535 */
     unsigned short mb_absy;     /* 2044 */
     unsigned short opts2;       /* 2046 OPT2_* */
+#ifdef DOS
+    unsigned long  wbm_lin;     /* 2046 linear address biosmap */
+#endif
 };
 
 /* follows wincb in WINUSB.SYS (DOS mode with /USB): the bytes of a PS/2 touchpad that the

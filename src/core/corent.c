@@ -2,7 +2,8 @@
 #include "core.h"
 
 #ifdef WIN_USB
-#define CORENAME "WINUSB"
+//#define CORENAME "WINUSB"
+#define CORENAME "JAIUSB" /* JAIUSB */
 #include "audio.h"
 #include "usb.h"
 #elif defined(WIN_AUDIO)
@@ -215,7 +216,7 @@ int core_init(struct core_params *p)
     if (plat_mode == PM_DOS && p->mbr_lin) {
         /* first sectors of the BIOS disks: the disks DOS already uses (and serves) */
         int k;
-        for (k = 0; k < cb->nbios && k < 8; k++) {
+        for (k = 0; k < cb->nbios && k < WIN_MAXBIOSDISKS; k++) {
             /* loaded high, the DOS driver read every sector twice: into its upper memory block
                (right for BIOS code running in V86 mode) and into the HMA (right for BIOS code
                writing to physical memory: 32-bit or SMM disk code, bus master USB); the copy
@@ -224,10 +225,12 @@ int core_init(struct core_params *p)
             if (p->rsv[0] && !(a[510] == 0x55 && a[511] == 0xAA)) {
                 u8 *b = (u8 *)p->rsv[0] + k * 512;
                 if (b[510] == 0x55 && b[511] == 0xAA) a = b;
+                dprintf(("core_init: MBR copied from %X\n", b ));
             }
             cb->biosmbr[k] = crc32(0, a, 512);
+            dprintf(("core_init: BIOS disk[%u]: crc32=%08lx\n", k, cb->biosmbr[k]));
         }
-        DBG("dos: %u BIOS disk(s), first sectors at %08lx / %08lx\n", cb->nbios, p->mbr_lin, p->rsv[0]);
+        dprintf(("core_init: %u BIOS disk(s), first sectors at %08lx, rsv[0]=%08lx\n", cb->nbios, p->mbr_lin, p->rsv[0]));
     }
     /* DOS start, before Windows and its drivers see the machine: the PCI resources of the
        devices WINDRV drives that the firmware put above 4G are moved below 4G (the first
