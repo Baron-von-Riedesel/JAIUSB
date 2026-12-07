@@ -1,0 +1,15 @@
+
+  1. About DAIUSB
+
+   DAIUSB is a non-JLM variant of JAIUSB. It works with real-mode DOS or
+  with other EMMs like MS EMM386 or Qemm. Also, support for Windows 3.1
+  enhanced mode is active. So this variant is closer to the original
+  approach of WinUSB. It's loaded by a line in CONFIG.SYS:
+
+   DEVICE=DAIUSB.SYS [options]
+
+   During initialization, DAIUSB.SYS expects to find DAIUCORE.BIN in its
+  directory and will load it.
+
+   DAIUSB.mak may be used to create binaries DAIUSB.SYS and DAIUCORE.BIN,
+  DAIUSBW.mak will create DAIUSB.386.

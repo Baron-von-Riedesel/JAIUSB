@@ -81,6 +81,7 @@ void *usb_map(u32 phys, u32 len)
     for (i = 0; i < nmaps; i++)
         if (maps[i].phys == phys && maps[i].len >= len) return maps[i].lin;
     v = plat_mmio(phys, len);
+    dprintf(("usb_map(phys=%X, len=%X) = %X\n", phys, len, v));
     if (v && nmaps < (int)ARRAY_SIZE(maps)) {
         maps[nmaps].phys = phys;
         maps[nmaps].len = len;

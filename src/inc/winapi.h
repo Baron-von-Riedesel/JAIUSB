@@ -257,8 +257,8 @@ struct wincb {                  /* lives in WINDISK.SYS / WINUSB.SYS memory (ori
     unsigned short mb_absx;     /* 2042 tablet position 0..65535 */
     unsigned short mb_absy;     /* 2044 */
     unsigned short opts2;       /* 2046 OPT2_* */
-#ifdef DOS
-    unsigned long  wbm_lin;     /* 2046 linear address biosmap */
+#ifndef JLM
+    unsigned long  wbm_lin;     /* linear address biosmap */
 #endif
 };
 
@@ -280,6 +280,16 @@ struct wincbx {
     unsigned long  cbfn;        /* 8 its callback (C207h ES:BX) */
     unsigned char  q[WIN_AUXQ]; /* 12 */
     unsigned char  pk[WIN_AUXPK][4];    /* 76 status, X, Y, Z */
+};
+
+/* WINUSB, WINDISK: DOS data the core needs, at this offset from the control block (WINAUDIO
+   has struct winsb there) */
+//#define WIN_DOSOFF      2192 (2048+140+4?)
+#define WIN_DOSOFF      (sizeof(struct wincb) + sizeof(struct wincbx))
+struct windos {
+    unsigned long  lol;         /* 0  DOS List of Lists (INT 21h AH=52h), seg:off */
+    unsigned char  hide;        /* 4  WINUSB: Windows 95/98/ME runs, every DOS drive of the units is hidden */
+    unsigned char  mspeed;      /* 5  WINUSB /SPEED:n: pointer speed of the mice and touchpads, n / 2 percent (0: 100) */
 };
 
 /* parameters passed by the platform to core_init */

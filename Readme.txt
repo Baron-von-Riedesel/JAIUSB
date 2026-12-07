@@ -104,11 +104,6 @@
   DOS extender.
    Makefile will create JAIUCORE.DLL, JAIUSB.SYS and JAIINFO.EXE.
 
-   File DAIUSB.mak is also supplied. It creates a non-JLM variant called
-  DAIUSB.SYS that may run in real-mode or with other EMMs like MS EMM386.
-  So this variant is closer to the original approach of WinUSB.
-
-
   7. License
 
    It's GPL v3, same as WinUSB.

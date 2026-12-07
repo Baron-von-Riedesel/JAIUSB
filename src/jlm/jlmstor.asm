@@ -209,6 +209,7 @@ cb              wincb <>
 ; core, and the packets the core makes for the pointing device BIOS callback of the DOS
 ; mouse driver (no 8042 round trip while the touchpad speaks its own protocol)
 cbx             wincbx <>
+wdos            windos <>
 
 	align 4
 
@@ -1539,6 +1540,7 @@ msg_nosnd       db 'no sound hardware found, not installed (/S shows the probe l
 endif
 if WINAWARE
 vxdname         db VXDFILE, 0
+sizeofvxdname equ $ - offset vxdname
 endif
 
     .code _ITEXT
@@ -1911,7 +1913,7 @@ i13xfer proc
 
         mov ebx, offset i13req
   if WINAWARE
-        test word [cs:cb+CB_FLAGS], CBF_VXD
+        test byte ptr [cs:cb.flags], CBF_VXD
         jz .core
         mov ax, 1
         call [cs:cb.vxd_entry]
@@ -2527,7 +2529,8 @@ endif
         jmp .o
 .done:
 if WINAWARE
-;--- this code hasn't been tested yet!
+;--- this code hasn't been tested yet.
+;--- field cb.vxdpath must be filled.
         mov bx, word ptr [cs:reqptr]
         mov si, word ptr es:[bx].RP.RPCL
         pop cx
@@ -2535,10 +2538,8 @@ if WINAWARE
         mov di, offset cb.vxdpath
         rep movsb
         mov si, offset vxdname
-.c2:    lodsb
-        stosb
-        test al, al
-        jnz .c2
+        mov cl, sizeofvxdname
+        rep movsb
 endif        
         ret
 parse_cmdline endp

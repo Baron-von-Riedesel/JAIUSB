@@ -244,7 +244,6 @@ void udelay(u32 us)
     plat_udelay(us);
 }
 
-#if 0
 /* /SPEED:n (25..400 percent): the motion scaled, the remainders kept so that slow
    movements are not lost */
 void mouse_speed(int *dx, int *dy)
@@ -264,7 +263,6 @@ void mouse_speed(int *dx, int *dy)
     (void)dx; (void)dy;
 #endif
 }
-#endif
 
 void mdelay(u32 ms)
 {

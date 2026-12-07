@@ -4,13 +4,16 @@
  */
 #include "core.h"
 
+/* _PageReserve() flags */
+#define PR_SYSTEM 0x80080000 /* anywhere in system arena */
+/* _PageCommit() flags */
+#define PC_FIXED     0x00000008
+#define PC_INCR      0x40000000
+#define PC_WRITEABLE 0x00020000
+#define PC_CACHEWT   0x00080000  /* cache writethru */
+#define PC_CACHEDIS  0x00100000  /* cache disabled */
 extern int __cdecl PageReserve( unsigned int, unsigned int, unsigned int );
 extern int __cdecl PageCommitPhys( unsigned int, unsigned int, unsigned int, unsigned int );
-
-#define PR_SYSTEM 0x80080000
-#define PC_FIXED  8
-#define PC_INCR   0x40000000
-#define PC_USER   0x00040000
 
 u32 plat_mode = PM_DOS;
 
@@ -83,6 +86,7 @@ static void scr_putc(char c)
     outb((u16)(crtc + 1), (u8)pos);
 }
 
+/* JAIUSB: support int 41h */
 static void dbg_putc(char c);
 #pragma aux dbg_putc = \
     "mov ax,0" \
@@ -142,7 +146,7 @@ void *plat_mmio(u32 phys, u32 len)
     pages = (len + 4095) >> 12;
     lin = PageReserve(PR_SYSTEM, pages, PC_FIXED );
     if ( lin != -1 )
-        if (0 == PageCommitPhys( lin >> 12, pages, phys >> 12, PC_INCR | PC_USER ))
+        if (0 == PageCommitPhys( lin >> 12, pages, phys >> 12, PC_INCR | PC_WRITEABLE | PC_CACHEWT | PC_CACHEDIS ))
             return 0;
     return (void *)(lin + (phys & 4095));
 }
@@ -618,7 +622,7 @@ u32 __cdecl ent_init(struct core_params *p)
     if ( p->pool_size ) {
         p->pool_lin = PageReserve(PR_SYSTEM, p->pool_size >> 12, PC_FIXED );
         if ( p->pool_lin != -1 )
-            if (0 == PageCommitPhys( p->pool_lin >> 12, p->pool_size >> 12, p->pool_phys >> 12, PC_INCR | PC_USER ))
+            if (0 == PageCommitPhys( p->pool_lin >> 12, p->pool_size >> 12, p->pool_phys >> 12, PC_INCR | PC_WRITEABLE ))
                 r = -1;
     }
 

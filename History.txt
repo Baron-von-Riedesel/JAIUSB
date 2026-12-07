@@ -1,8 +1,10 @@
 
   v1.3, 
 
-  - unknown cmdline options are displayed.
+  - unknown cmdline options are reported.
   - cmdline option /SD added.
+  - fixed: _PageCommitPhys() didn't set "writeable" flag.
+  - DAIUSB variant added.
 
   v1.2, 25.11.2026
 
@@ -10,7 +12,7 @@
 
   v1.1, 20.11.2026
 
-  - based on WinUSB v1.2
+  - based on WinUSB v1.2.
   - conventional memory usage reduced to 2.5 kB.
   - disks mounted by the BIOS are adopted.
   - partitions that DOS cannot handle ( NTFS, exFAT ) will get a drive letter.
@@ -18,4 +20,4 @@
 
   v1.0, 12.11.2026
 
-  - based on WinUSB v1.0
+  - based on WinUSB v1.0.

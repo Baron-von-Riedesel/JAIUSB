@@ -79,6 +79,8 @@ void plat_screen(int on)
     scr_on = on;
 }
 
+/* DAIUSB: update wbm.disk[] when a stick is plugged/unplugged */
+
 void __cdecl plat_disk_change(int idx, int unit)
 {
     if (idx > 0 && idx <= WIN_MAXBIOSDISKS ) {
@@ -87,6 +89,16 @@ void __cdecl plat_disk_change(int idx, int unit)
     }
     return;
 }
+
+#ifdef _DEBUG
+/* DAIUSB: support int 41h, ax=0 */
+static void dbg_putc(char c);
+#pragma aux dbg_putc = \
+    "mov ax,0" \
+    "int 41h" \
+    parm [dl] \
+    modify exact [ax dl]
+#endif
 
 void plat_putc(char c)
 {
@@ -97,7 +109,11 @@ void plat_putc(char c)
         for (i = 0; i < 20000 && !(inb((u16)(com_port + 5)) & 0x20); i++) ;
         outb(com_port, (u8)c);
     } else {
+#ifdef _DEBUG
+        dbg_putc(c);
+#else
         outb(0xE9, (u8)c);
+#endif
     }
 }
 

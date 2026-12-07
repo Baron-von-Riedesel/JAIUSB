@@ -7,7 +7,7 @@ old13s   dd 0
  if I13BIOSV86
 wbm      winbiosmap <>
 i13req   winapireq <>
-i13stat  db 8 dup (0)   ;last status, returned by int13, ah=
+i13stat  db WIN_MAXBIOSDISKS dup (0)   ;last status, returned by int13, ah=
  else
 i13entry dd 0
  endif
@@ -24,9 +24,9 @@ int13s proc
         push bx
         movzx bx, dl
         and bl,7Fh
-        bt word ptr [cs:cb.kbcstat], bx
+        cmp [cs:cb.wbm.disks+bx], 0
         pop bx
-        jc .ours
+        jnz .ours
 .pass:  jmp [cs:old13s]
 .ours:
         jmp [cs:i13entry]
@@ -86,7 +86,7 @@ I13FR ends
         mov bp,sp
         sti
         movzx si, dl
-        sub si, 80h                     ; SI = k
+        and si, 7fh
         cmp ah, 02h
         je .chs
         cmp ah, 03h
@@ -161,6 +161,7 @@ I13FR ends
         push eax                        ;[bp].lba low
         push es
         push [bp].I13FR.rBx             ;[bp].lpBuffer
+        @dprintf CStr("int13s: AH=2/3, disk=%u start=%lu secs=%u buffer=%lX",10), si, [bp].I13FR.lba, [bp].I13FR.SecsLeft, [bp].I13FR.lpBuffer
         call i13xfer
         jc .err_
         mov [bp].I13FR.rAl, cl          ; AL=sectors read/write
@@ -352,18 +353,22 @@ i13xfer proc
 
 ; the request i13req to the core: the DOS core, or the VxD while Windows runs
 
-        mov ebx, offset i13req
-  if WINAWARE
-        test word [cs:cb+CB_FLAGS], CBF_VXD
+  if WINENH
+        test byte ptr [cs:cb.flags], CBF_VXD
         jz .core
+        push es
+        mov bx, offset i13req
+        push cs
+        pop es
         mov ax, 1
         call [cs:cb.vxd_entry]
+        pop es
         jmp .calldone
   endif        
-.core:  mov ax, cs
-        movzx eax, ax
-        shl eax, 4
-        add ebx, eax
+.core:  mov bx, cs
+        movzx ebx, bx
+        shl ebx, 4
+        add ebx, offset i13req
         mov ax, FN_API
         call callcore
 .calldone:

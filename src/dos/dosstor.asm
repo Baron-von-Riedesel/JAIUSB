@@ -23,9 +23,15 @@ _DATA ends
 	option casemap:none
 	.386
 
-WINAWARE equ 0	;1=check Win3/Win9x startup/exit
-WIN30  equ 0	;1=support for Win 3.0 DOSX
-I13BIOSV86 equ 1
+ifndef WINENH
+WINENH     equ 0	;1=check Win3/Win9x startup/exit
+endif
+WIN30      equ 0	;1=support for Win 3.0 DOSX
+I13BIOSV86 equ 1	;1=install int 13h for BIOS disks
+DEFERRED   equ 0	;1=no irqs if indos set
+PROTI13    equ 0	;1=no mode switch while int 13h is running
+?STKRQ     equ 0	;1=stack switch on DOS request (no switch if stack's in use)
+?STKIRQ    equ 0	;1=stack switch on IRQs
 
 
 WIN_USB equ <>	;needed by winapi.inc
@@ -92,13 +98,13 @@ hdr     dd -1
 ifdef PKG_AUDIO
         dw 8000h                ; character device
         dw strategy
-        dw interrupt
+intrvec dw do_init
 hdr_units:
         db 'WINAUD$ '
 else
         dw 08C2h                ; block, 32-bit sectors, generic IOCTL, IOCTL query, removable
         dw strategy
-        dw interrupt
+intrvec dw do_init
 hdr_units db 1
         db HDRNAME
 endif
@@ -112,13 +118,16 @@ old08           dd 0
 old09           dd 0
 old74           dd 0
 old15           dd 0
+if PROTI13
 old13           dd 0
+endif
 old28           dd 0
 oldirq          dd 16 dup(0)
 xmsentry        dd 0
 emb_handle      dw 0
+	align 4
 emb_phys        dd 0
-pd_phys         dd 0
+pd_phys         dd 0	;physical address page directory (=CR3)
 drv_lin         dd 0
 corefn          dd 8 dup (0)  ;core addresses for FN_INIT .. FN_FILEDONE
 core_stack      dd 0
@@ -134,6 +143,9 @@ rm_gdtr         dw 0
 rm_idtr         dw 03FFh
                 dd 0
 irqchain        dd 0
+ifdef ?KD
+DbgEntry        df 0
+endif
 busy            db 0
 mode_vcpi       db 0
 core_ok         db 0
@@ -142,11 +154,9 @@ dos_usb         db 0
 a20_local       db 0            ; 1: XMS local enable, 2: port 92h, to be undone
 a20_p92         db 0
 tickdiv         db 0
-ifdef ?KD
-DbgEntry        df 0
-endif
+auxdeliv        db 0
 
-if WINAWARE
+if WINENH
 ; INT 33h mouse driver state (the standard DOS mouse API, used by DOS programs and by the
 ; "Microsoft Mouse" driver of Windows 1.0x / 2.x). Position is tracked from the USB mouse
 ; mailbox the core fills; the resident provider needs no hook inside Windows.
@@ -175,23 +185,23 @@ m33_wheel       db 0            ; accumulated wheel counter (CuteMouse API)
 m33_wmode       db 0            ; a client enabled the wheel API (function 11h)
 endif
 
-pm_target       dd 0            ; linear of pm32
+pm_target       dd offset pm32  ; linear of pm32
                 dw SEL_CODE32
 rm_target       dw offset rm_real
 rm_seg          dw 0
 vcpi_pmentry    dd 0
                 dw SEL_VCPI
-vcpi_sw_lin     dd 0            ; linear address vcpi_sw
+vcpi_sw_lin     dd offset vcpi_sw ; linear address vcpi_sw
 
 ; VCPI switch structure
                 align 4
-vcpi_sw:
+vcpi_sw label byte
 vsw_cr3         dd 0
-vsw_gdtr        dd 0
-vsw_idtr        dd 0
+vsw_gdtr        dd offset pm_gdtr
+vsw_idtr        dd offset pm_idtr
 vsw_ldtr        dw 0
 vsw_tr          dw SEL_TSS
-vsw_eip         dd 0
+vsw_eip         dd offset pm32
 vsw_cs          dw SEL_CODE32
 
                 align 8
@@ -201,21 +211,21 @@ KDSEL equ $ - gdt
 gdt_dbg         dq 3 dup (0)   ;3 entries for PL0 debugger
 endif
 gdt_end equ $
-gdtr            dw offset gdt_end - offset gdt - 1
-                dd 0
+pm_gdtr         dw offset gdt_end - offset gdt - 1
+                dd offset gdt
                 align 8
 ifdef ?KD
-IDTSIZE equ 42h
+IDTSIZE equ 42h ; ensure Int 41h is initialized
 else
 IDTSIZE equ 32
 endif
 pm_idt          dq IDTSIZE dup (0)
 pm_idtr         dw IDTSIZE * 8 - 1
-                dd 0
+                dd offset pm_idt
                 align 4
 tss             db 104 dup (0)
 
-if WINAWARE
+if WINENH
 ; Win386 startup information structure
 sis             db 3, 0
 sis_next        dd 0
@@ -228,18 +238,47 @@ cb              wincb <>
 ; wincbx, right after the control block: the PS/2 touchpad's bytes caught on IRQ 12 for the
 ; core, and the packets the core makes for the pointing device BIOS callback of the DOS
 ; mouse driver (no 8042 round trip while the touchpad speaks its own protocol)
-cbx_mode        db 0            ; bit 0: aux bytes go to cbx_q
-cbx_bios        db 0            ; inside a pointing device BIOS call: aux bytes to the BIOS
-cbx_head        db 0
-cbx_tail        db 0
-cbx_bioscnt     db 0            ; pointing device BIOS calls so far
-cbx_ph          db 0            ; packets: written by the core
-cbx_pt          db 0            ;          delivered here
-cbx_psize       db 0            ; packet size the DOS driver asked for (C205h BH)
-cbx_fn          dd 0            ; its callback (C207h ES:BX)
-cbx_q           db 64 dup (0)
-cbx_pk          db 16*4 dup (0) ; status, X, Y, Z
-auxdeliv        db 0
+cbx             wincbx <>
+wdos            windos <>
+
+ifdef PKG_DISK
+	align 4
+old13d          dd 0
+old4b           dd 0
+vds_ret         dd 0
+vds_active      db 0
+ebda_saved      db 0
+ebda_buf        db 6Ch dup (0)
+endif ;PKG_DISK
+
+if DEFERRED
+irq_deferred    dw 0            ; IRQs masked until the next safe poll
+endif
+if PROTI13
+in13            db 0            ; nesting of BIOS disk calls
+endif
+if ?STKIRQ
+irq_onstk       db 0
+endif
+if ?STKRQ
+rq_onstk        db 0
+endif
+                align 4
+indos_ptr       dd 0            ; DOS InDOS flag (critical error flag at -1)
+vstack          dd 16 dup (0)   ; stack for VCPI mode switch to v86-mode
+vstack_top    equ $
+if ?STKRQ
+rq_stack        db 1024 dup (0)
+rq_stack_top  equ $
+rq_sp           dw 0
+rq_ss           dw 0
+endif
+if ?STKIRQ
+irq_stack       db 1024 dup (0)
+irq_stack_top equ $
+irq_sp          dw 0
+irq_ss          dw 0
+endif
 
 	.code
 
@@ -249,7 +288,22 @@ strategy:
         mov word ptr [cs:reqptr+2], es
         retf
 
+ifdef _DEBUG
+@dprintf equ <invoke dprintf, >
+CStr macro text:vararg
+local sym,next
+	jmp next
+sym db text,0
+next:
+	exitm <offset sym>
+endm
+        include dprintf.inc
+else
+@dprintf equ <;>
+endif
+
 interrupt proc
+if ?STKRQ
         pushf
         cli
         cmp [cs:rq_onstk], 0
@@ -271,20 +325,18 @@ interrupt proc
         retf
 .body:
         sti
+endif        
         push ds
         push es
-        pushad
         les bx, [cs:reqptr]
-        cmp byte ptr [es:bx+2], 0
-        jne .notinit
-        jmp do_init
-.notinit:
         test word ptr [cs:cb.flags], CBF_CHARDEV
         jz .blockreq
         mov word ptr [es:bx+3], 8103h       ; character device without functions
         jmp .done
 .blockreq:
-        test word ptr [cs:cb.flags], CBF_VXD
+        push eax
+        push ebx
+        test byte ptr [cs:cb.flags], CBF_VXD
         jnz .vxd
         cmp [cs:core_ok], 1
         jne .fail
@@ -298,22 +350,27 @@ interrupt proc
         call callcore
         cmp eax, -1
         je .fail
-        jmp .done
+        jmp .done2
 .vxd:
         xor ax, ax
         call [cs:cb.vxd_entry]
         cmp ax, 0FFFFh
-        je .fail
-        jmp .done
+        jne .done2
 .fail:
         les bx, [cs:reqptr]
         mov word ptr [es:bx+3], 810Ch       ; error, done, general failure
+.done2:        
+        pop ebx
+        pop eax
 .done:
         call kq_drain
-        popad
         pop es
         pop ds
+if ?STKRQ
         ret
+else
+        retf
+endif
 interrupt endp
 
 ; ---------------------------------------------------------------------------
@@ -331,8 +388,7 @@ callcore proc
         push fs
         push gs
         pushad
-pm32_base::
-        mov ebp, dword ptr 0
+        mov ebp, cs:[drv_lin]
         mov word ptr [cs:call_fn], ax
         mov [cs:call_arg], ebx
         mov [cs:save_esp], esp
@@ -352,7 +408,7 @@ pm32_base::
         mov eax, cr3
         mov [cs:save_cr3], eax
         .386p
-        lgdt fword ptr [cs:gdtr]
+        lgdt fword ptr [cs:pm_gdtr]
         lidt fword ptr [cs:pm_idtr]
         mov eax, [cs:pd_phys]
         mov cr3, eax
@@ -466,8 +522,11 @@ a20_enable proc
 .p92fail:
         mov al, [cs:a20_p92]
         out 92h, al
-.xms:   cmp [cs:irq_onstk], 0
+.xms:
+if ?STKIRQ
+        cmp [cs:irq_onstk], 0
         jne .fail
+endif
         cmp [cs:xmsentry], 0
         je .fail
         mov ah, 05h
@@ -510,16 +569,13 @@ pm32 proc
         mov ss, eax
         ; Nothing may be pushed before ESP points to the core stack: ESP still holds the
         ; real-mode SP, and with the flat stack segment a push would land in DOS memory.
-        ; The driver's linear address is patched into this instruction at init.
-        ; JWasm: register ebp is setup in 16-bit part now.
-;pm32_base:
-;        mov ebp, dword ptr 0
         mov esp, [ebp+core_stack]
 ifdef ?KD
         cmp word ptr [ebp+DbgEntry+4],0
         jz @F
-        mov edi, [ebp+drv_lin]
-        add edi, offset pm_idt
+;        mov edi, [ebp+drv_lin]
+;        add edi, offset pm_idt
+        lea edi, [ebp+pm_idt]
         mov al,0
         call [ebp+DbgEntry]   ;ES:EDI=IDT
         mov word ptr [ebp+DbgEntry+4],0
@@ -692,11 +748,11 @@ int15 proc
 ifdef PKG_USB
         cmp al, 07h
         jne .n7
-        mov word ptr [cs:cbx_fn+0], bx
-        mov word ptr [cs:cbx_fn+2], es
+        mov word ptr [cs:cbx.cbfn+0], bx
+        mov word ptr [cs:cbx.cbfn+2], es
 .n7:    cmp al, 05h
         jne .n5
-        mov [cs:cbx_psize], bh
+        mov [cs:cbx.psize], bh
 .n5:
 endif
         cmp al, 00h
@@ -717,9 +773,9 @@ endif
 ifdef PKG_USB
         ; a touchpad of ours: the BIOS talks to it itself (its answers go to the BIOS), the
         ; core programs it again afterwards
-        test [cs:cbx_mode], 1
+        test [cs:cbx.mode], 1
         jz .chain
-        inc [cs:cbx_bios]
+        inc [cs:cbx.bios]
 ;        pushf           ;flags already pushed
         call [cs:old15]  ;far proc with IRET frame
         push bp
@@ -727,8 +783,8 @@ ifdef PKG_USB
         rcr word ptr [bp+6],1
         rol word ptr [bp+6],1
         pop bp
-        dec [cs:cbx_bios]
-        inc [cs:cbx_bioscnt]
+        dec [cs:cbx.bios]
+        inc [cs:cbx.bioscnt]
         iret
 endif
 .chain:
@@ -752,7 +808,7 @@ if WIN30
 endif
         cmp ah, WIN_MPLEX
         je .ours
-if WINAWARE
+if WINENH
         cmp ax, 1605h
         je .winstart
         cmp ax, 1606h
@@ -776,7 +832,7 @@ endif
         push edx
         push esi
         push edi
-        test word ptr [cs:cb.flags], CBF_VXD
+        test byte ptr [cs:cb.flags], CBF_VXD
         jz .apicore
         mov ax, 1
         call [cs:cb.vxd_entry]
@@ -815,13 +871,13 @@ endif
 .n4:    mov ax, 0FFFFh
         iret
 
-if WINAWARE
-.winstart
-        test dx, 1                      ; standard mode (DOSX): keep the DOS core
+if WINENH
+.winstart:
+        test dx, 1                      ; standard mode (DOSX)? then keep the DOS core
         jnz .chain
         pushf
         call [cs:old2f]
-        test cx, cx
+        test cx, cx                     ; ok to continue with win start?
         jnz .wsret
         cmp [cs:core_ok], 1
         jne .wsret
@@ -839,6 +895,7 @@ if WINAWARE
         cmp byte ptr [cs:cb.dosver+1], 7 ; Windows 95/98 load their Plug and Play VxD themselves
         jae .wsret
  endif
+        @dprintf CStr("winstart: sis_ref=%lX",10), cs:sis_ref
         mov word ptr [cs:sis_next+0], bx
         mov word ptr [cs:sis_next+2], es
         push cs
@@ -847,7 +904,7 @@ if WINAWARE
 .wsret: iret
 
 .winexit:
-        test dx, 1
+        test dx, 1   ;standard mode?
         jnz .chain
         cmp [cs:handover], 0
         je .chain
@@ -863,7 +920,7 @@ if WINAWARE
 endif
 int2f endp
 
-if WINAWARE
+if WINENH
 ; ---------------------------------------------------------------------------
 ; INT 33h: the standard DOS mouse API, backed by the USB mouse. Position is kept up to date
 ; from the mouse mailbox the core fills (CBF_MBOX), so the same provider serves DOS programs
@@ -1104,8 +1161,10 @@ int08 endp
 int28 proc
         pushf
         call [cs:old28]
+if PROTI13
         cmp [cs:in13], 0
         jne .x
+endif
         pushf
         cli
         call do_poll
@@ -1113,6 +1172,7 @@ int28 proc
 .x:     iret
 int28 endp
 
+if PROTI13
 ; BIOS disk calls must not be interrupted by a mode switch: count them
 int13 proc
         inc [cs:in13]
@@ -1126,14 +1186,18 @@ int13 proc
         dec [cs:in13]
         iret
 int13 endp
+endif
 
 ; CF clear when the interrupted code may be suspended for a poll: DOS is not inside
 ; a function (InDOS, critical error) and no BIOS disk call is in progress. DOS calls
 ; HIMEM and the BIOS from inside its functions; a mode switch in the middle of those
 ; (A20 handling, block moves, BIOS 32-bit transitions) is not safe.
+if DEFERRED
 dos_safe proc
+if PROTI13
         cmp [cs:in13], 0
         jne .no
+endif
         push ds
         push bx
         lds bx, [cs:indos_ptr]
@@ -1146,6 +1210,7 @@ dos_safe proc
 .no:    stc
         ret
 dos_safe endp
+endif
 
 ; poll the core on the private stack; interrupts disabled
 do_poll proc
@@ -1155,8 +1220,9 @@ do_poll proc
         jne .x
         cmp [cs:busy], 0
         jne .x
-        test word ptr [cs:cb.flags], CBF_VXD
+        test byte ptr [cs:cb.flags], CBF_VXD
         jnz .x
+if ?STKIRQ        
         cmp [cs:irq_onstk], 0
         jne .x
         mov [cs:irq_onstk], 1
@@ -1165,9 +1231,11 @@ do_poll proc
         push cs
         pop ss
         mov sp, offset irq_stack_top
+endif
         pushad
         push ds
         push es
+if DEFERRED        
         ; interrupts that arrived at an unsafe moment first
         mov cx, [cs:irq_deferred]
         test cx, cx
@@ -1182,6 +1250,7 @@ do_poll proc
 .dnext: inc bx
         test cx, cx
         jnz .dirq
+endif        
 .poll:  mov ax, FN_POLL
         xor ebx, ebx
         call callcore
@@ -1189,8 +1258,10 @@ do_poll proc
         pop es
         pop ds
         popad
+if ?STKIRQ
         lss sp, dword ptr [cs:irq_sp]
         mov [cs:irq_onstk], 0
+endif
 ifdef PKG_USB
         call aux_deliver
 endif
@@ -1231,13 +1302,13 @@ int09 proc
 int09 endp
 
 ifdef PKG_USB
-; IRQ 12: while WINUSB drives a PS/2 touchpad its bytes are queued for the core (decoded at
+; IRQ 12: while DAIUSB drives a PS/2 touchpad its bytes are queued for the core (decoded at
 ; once when the moment is safe, else at the next poll); the BIOS gets them during its own
 ; pointing device calls
 int74 proc
-        test [cs:cbx_mode], 1
+        test [cs:cbx.mode], 1
         jz .bios
-        cmp [cs:cbx_bios], 0
+        cmp [cs:cbx.bios], 0
         jne .bios
         push ax
         in al, 64h
@@ -1247,13 +1318,13 @@ int74 proc
         in al, 60h
         push bx
         xor bh, bh
-        mov bl, [cs:cbx_head]
-        mov [cs:cbx_q+bx], al
+        mov bl, [cs:cbx.qhead]
+        mov [cs:cbx.q+bx], al
         inc bl
         and bl, 63
-        cmp bl, [cs:cbx_tail]
+        cmp bl, [cs:cbx.qtail]
         je .full
-        mov [cs:cbx_head], bl
+        mov [cs:cbx.qhead], bl
 .full:  pop bx
         mov al, 20h
         out 0A0h, al
@@ -1276,16 +1347,18 @@ aux_core proc
         jne .x
         cmp [cs:busy], 0
         jne .x
+;        call dos_safe
+;        jc .x
+if ?STKIRQ
         cmp [cs:irq_onstk], 0
         jne .x
-        call dos_safe
-        jc .x
         mov [cs:irq_onstk], 1
         mov [cs:irq_sp], sp
         mov [cs:irq_ss], ss
         push cs
         pop ss
         mov sp, offset irq_stack_top
+endif
         push eax
         push ebx
         mov ax, FN_IRQ
@@ -1293,8 +1366,10 @@ aux_core proc
         call callcore
         pop ebx
         pop eax
+if ?STKIRQ
         lss sp, dword ptr [cs:irq_sp]
         mov [cs:irq_onstk], 0
+endif
 .x:     call aux_deliver
         ret
 aux_core endp
@@ -1309,26 +1384,26 @@ aux_deliver proc
         push ds
         push es
 .l:     xor bh, bh
-        mov bl, [cs:cbx_pt]
-        cmp bl, [cs:cbx_ph]
+        mov bl, [cs:cbx.ptail]
+        cmp bl, [cs:cbx.phead]
         je .done
-        inc [cs:cbx_pt]
-        and [cs:cbx_pt], 15
+        inc [cs:cbx.ptail]
+        and [cs:cbx.ptail], WIN_AUXPK - 1
         test word ptr [cs:cb.flags], CBF_AUXBIOS
         jz .l
-        cmp word ptr [cs:cbx_fn+2], 0
+        cmp word ptr [cs:cbx.cbfn+2], 0
         je .l
         shl bx, 2
         xor ah, ah
-        mov al, [cs:cbx_pk+bx]
+        mov al, [cs:cbx.pk+bx]
         push ax
-        mov al, [cs:cbx_pk+bx+1]
+        mov al, [cs:cbx.pk+bx+1]
         push ax
-        mov al, [cs:cbx_pk+bx+2]
+        mov al, [cs:cbx.pk+bx+2]
         push ax
-        mov al, [cs:cbx_pk+bx+3]
+        mov al, [cs:cbx.pk+bx+3]
         push ax
-        call [cs:cbx_fn]
+        call [cs:cbx.cbfn]
         add sp, 8
         jmp .l
 .done:  pop es
@@ -1370,8 +1445,11 @@ irq_common proc
         jne .chain
         cmp [cs:busy], 0
         jne .chain
+if ?STKIRQ
         cmp [cs:irq_onstk], 0
         jne .chain
+endif
+if DEFERRED
         call dos_safe
         jnc .now
         ; A line shared with another device is never masked: its driver (e.g. the BIOS disk
@@ -1406,13 +1484,16 @@ irq_common proc
         pop bp
         add sp,2+2
         iret
+endif
 .now:
+if ?STKIRQ
         mov [cs:irq_onstk], 1
         mov [cs:irq_sp], sp
         mov [cs:irq_ss], ss
         push cs
         pop ss
         mov sp, offset irq_stack_top
+endif
         push eax
         push ebx
         movzx ebx, bx
@@ -1422,8 +1503,10 @@ irq_common proc
         call kq_drain
         pop ebx
         pop eax
+if ?STKIRQ
         lss sp, dword ptr [cs:irq_sp]
         mov [cs:irq_onstk], 0
+endif
 ifdef PKG_USB
         call aux_deliver
 endif
@@ -1452,6 +1535,13 @@ endif
 		retf
 irq_common endp
 
+ifdef ?KD
+int41 proc
+		iret   ;just to avoid a protection exception in case no PL0 debugger is loaded
+int41 endp
+endif
+
+if DEFERRED
 ; AL = IRQ: set INTx disable in the PCI command register of our controllers on that line
 intx_off proc
         push eax
@@ -1489,6 +1579,7 @@ intx_off proc
         pop eax
         ret
 intx_off endp
+endif
 
 ifdef PKG_DISK
 ; ---------------------------------------------------------------------------
@@ -1647,33 +1738,7 @@ vds_in_ebda:
 
 vds_filter endp
 
-	.code _RDATA
-
-	align 4
-old13d          dd 0
-old4b           dd 0
-vds_ret         dd 0
-vds_active      db 0
-ebda_saved      db 0
-ebda_buf        db 6Ch dup (0)
-endif ;PKG_DISK
-
-in13            db 0            ; nesting of BIOS disk calls
-irq_deferred    dw 0            ; IRQs masked until the next safe poll
-                align 4
-indos_ptr       dd 0            ; DOS InDOS flag (critical error flag at -1)
-vstack          dd 16 dup (0)   ; stack for VCPI mode switch to v86-mode
-vstack_top    equ $
-rq_stack        db 1024 dup (0)
-rq_stack_top  equ $
-irq_stack       db 1024 dup (0)
-irq_stack_top equ $
-rq_sp           dw 0
-rq_ss           dw 0
-irq_sp          dw 0
-irq_ss          dw 0
-irq_onstk       db 0
-rq_onstk        db 0
+endif
 
 	@idata
 
@@ -1725,6 +1790,7 @@ msg_nosnd       db DRVNAME, ': no sound hardware found, not installed (/S shows 
 endif
 corename        db COREFILE, 0
 vxdname         db VXDFILE, 0
+sizevxdname equ $ - vxdname
 
 	.code _ITEXT
 
@@ -1742,19 +1808,40 @@ print endp
 
 	include int13.inc
 
-do_init proc
+do_init proc far
+        push ds
+        ; 386 check: FLAGS bits 12-15 behave differently on 8086/286
+        push ax
+        pushf
+        pop ax
+        or ax, 7000h
+        push ax
+        popf
+        pushf
+        pop ax
+        test ax, 7000h
+        pop ax
+        jnz .is386
+        push dx
+        mov dx, offset msg_no386
+        call print
+        pop dx
+        pop ds
+        ret
+.is386:
+        push es
+        pushad
         push cs
         pop ds
         mov [rm_seg], cs
         mov [cb.drvseg], cs
+        mov [intrvec], offset interrupt
         mov dx, offset msg_banner
         call print
         ; CB defaults
         mov [cb.magic], 42433357h
         mov [cb.version], 0100h
-;        mov [cb.size_], 2048
         mov [cb.size_], sizeof wincb
-;        mov al, [mplex]
         mov byte ptr [cb.mplex], WIN_MPLEX
         mov [cb.slotreq], DEFSLOTS or 80h  ; default: grows with the partitions found
         les bx, [reqptr]
@@ -1769,9 +1856,6 @@ do_init proc
         movzx eax, [rm_seg]
         shl eax, 4
         mov [drv_lin], eax
-;        mov dword ptr [pm32_base+1], eax          ; mov ebp, imm32 in 32-bit code
-        mov dword ptr [pm32_base+2], eax          ; mov ebp, imm32 in 16-bit code!!!
-
         add eax, offset cb
         mov [cb.cb_lin], eax
 
@@ -1797,21 +1881,6 @@ else
         and word ptr [cb.opts], not OPT_USB
 endif
 
-        ; 386 check: FLAGS bits 12-15 behave differently on 8086/286
-        ; check here is too late! 
-        pushf
-        pop ax
-        or ax, 7000h
-        push ax
-        popf
-        pushf
-        pop ax
-        test ax, 7000h
-        jnz .is386
-        mov dx, offset msg_no386
-        call print
-        jmp init_fail
-.is386:
         ; CPUID / TSC
         pushfd
         pop eax
@@ -1891,8 +1960,7 @@ endif
         mov [core_ok], 1
         or word ptr [cb.flags], CBF_DOSCORE
         mov eax, [drv_lin]
-        add eax, offset mbrbuf
-        mov [params.mbr_lin], eax
+        add [params.mbr_lin], eax
 
         ; core_init(params)
         mov ax, FN_INIT
@@ -1979,11 +2047,13 @@ endif
         pop es
 
         call get_biosmap
+        and al,al
+        jz @F
         mov al,13h
         mov di, offset old13s
         mov dx, offset int13s
         call hook
-
+@@:
         call hook_irqs                  ; before INT 08h can poll (INTx goes on at the first poll)
         mov dx, offset msg_usb
         call print
@@ -2004,7 +2074,7 @@ ifdef PKG_USB
         mov di, offset old15
         mov dx, offset int15
         call hook
- if WINAWARE
+ if WINENH
         ; INT 33h (DOS mouse API): provide the USB mouse to INT 33h clients (DOS programs and
         ; the Microsoft Mouse driver of Windows 1.0x / 2.x). A real DOS mouse driver loaded
         ; afterwards hooks INT 33h ahead of this and keeps priority.
@@ -2015,10 +2085,12 @@ ifdef PKG_USB
         mov [m33_on], 1
  endif
 endif
+if PROTI13
         mov al, 13h
         mov di, offset old13
         mov dx, offset int13
         call hook
+endif
         mov al, 28h
         mov di, offset old28
         mov dx, offset int28
@@ -2034,7 +2106,7 @@ endif
         mov di, offset old2f
         mov dx, offset int2f
         call hook
-if WINAWARE
+if WINENH
         ; SIS for Windows enhanced mode
         mov word ptr [sis_path+0], offset cb.vxdpath
         mov [sis_path+2], cs
@@ -2077,7 +2149,6 @@ endif
         mov [es:bx+14h], cs
         mov word ptr [es:bx+3], 0100h
         jmp init_ret
-
 init_fail:
         les bx, [reqptr]
         mov byte ptr [es:bx+0Dh], 0
@@ -2103,7 +2174,7 @@ p_pool_size     dd 0
 p_cb_lin        dd 0
 p_mode          dd 1
 p_flags         dd 0
-p_mbr_lin       dd 0
+p_mbr_lin       dd offset mbrbuf
                 dd 0, 0
 
 ifdef ?MZ
@@ -2326,15 +2397,16 @@ parse_cmdline proc
         test al, al
         jnz .c1
         pop bx
+if WINENH
         mov cx, bx
         mov si, offset pathbuf
         mov di, offset cb.vxdpath
         rep movsb
+        mov cl, sizevxdname
         mov si, offset vxdname
-.c2:    lodsb
-        stosb
-        test al, al
-        jnz .c2
+        rep movsb
+        @dprintf CStr("parse_cmdline: cb.vxdpath=%s",10), addr cb.vxdpath
+endif
         ret
 
 ifdef ?MZ
@@ -2771,7 +2843,7 @@ load_core proc
         mov word ptr [emb_phys+2], dx
         mov eax, [emb_phys]
         add eax, 0FFFh
-        and eax, 0FFFFF000h
+        and ax, 0F000h
         mov [pd_phys], eax
         sub eax, [emb_phys]
         mov [emb_off], eax
@@ -2886,44 +2958,38 @@ setup_pm proc
         mov bx, offset gdt + SEL_CODE32
         xor eax, eax
         mov ecx, 0FFFFFh
-        mov dx, 0C09Ah
+        mov dx, 0C09Ah      ;code32
         call set_desc
         add bx, 8
         xor eax, eax
         mov ecx, 0FFFFFh
-        mov dx, 0C092h
+        mov dx, 0C092h      ;data32
         call set_desc
         add bx, 8
         mov eax, [drv_lin]
         mov ecx, 0FFFFh
-        mov dx, 009Ah
+        mov dx, 009Ah       ;code16
         call set_desc
         add bx, 8
         mov eax, [drv_lin]
-        mov ecx, 0FFFFFh
+        mov ecx, 0FFFFFh    ;data16 with 4Gb limit
         mov dx, 8092h
         call set_desc
         add bx, 8
-        mov eax, [drv_lin]
+        mov eax, [drv_lin]  ;TSS
         add eax, offset tss
         mov ecx, 67h
         mov dx, 0089h
         call set_desc
         ; gdtr / idtr / far pointers
-        mov edx, [drv_lin]
-        lea eax, [edx+offset gdt]
-        mov dword ptr [gdtr+2], eax
-        lea eax, [edx+offset pm_idt]
-        mov dword ptr [pm_idtr+2], eax
-        lea eax, [edx+offset pm32]
-        mov [pm_target], eax
-        mov [vsw_eip], eax
-        lea eax, [edx+offset gdtr]
-        mov [vsw_gdtr], eax
-        lea eax, [edx+offset pm_idtr]
-        mov [vsw_idtr], eax
-        lea eax, [edx+offset vcpi_sw]
-        mov [vcpi_sw_lin], eax
+        mov eax, [drv_lin]
+        add dword ptr [pm_gdtr+2], eax
+        add dword ptr [pm_idtr+2], eax
+        add [pm_target], eax
+        add [vsw_eip], eax
+        add [vsw_gdtr], eax
+        add [vsw_idtr], eax
+        add [vcpi_sw_lin], eax
         mov eax, [pd_phys]
         mov [vsw_cr3], eax
         ; exception gates
@@ -2943,6 +3009,17 @@ setup_pm proc
         loop .g
 
 ifdef ?KD
+
+;--- init int 41h in case no PL0 debugger is loaded.
+        add bx, 21h*8  ;position to int 41h
+        mov eax, offset int41
+        add eax, [drv_lin]
+        mov word ptr [bx+0], ax
+        mov word ptr [bx+2], SEL_CODE32
+        mov word ptr [bx+4], 8E00h
+        shr eax, 16
+        mov word ptr [bx+6], ax
+
 D386_Identify       equ 43h	; returns debugger identification
 D386_Prepare_PMode  equ 44h	; partially prepare for protected mode operation
 D386_Real_Mode_Init equ 45h	; tell kd we're done
@@ -3080,16 +3157,23 @@ read_bios_mbrs proc
         mov dl, 80h
         mov bx, offset mbrbuf
 .l:     push cx
-        push dx
         push bx
+        push dx
         push cs
         pop es
         mov ax, 0201h
         mov cx, 0001h
         mov dh, 0
         int 13h
-        pop bx
         pop dx
+        jnc @F
+        @dprintf CStr("error reading MBR of disk %X",10), dl
+        mov di,bx
+        mov cx,512/2
+        mov ax,-1
+        rep stosw
+@@:
+        pop bx
         pop cx
         call bios_geom
         add bx, 512
@@ -3208,7 +3292,7 @@ _start:
 	mov ax,4c00h
 	int 21h
 	.data
-startmsg db "WINUSB.SYS must be launched by a DEVICE= line in CONFIG.SYS",13,10,'$'
+startmsg db "DAIUSB.SYS must be launched by a DEVICE= line in CONFIG.SYS",13,10,'$'
 _BSS segment para public 'BSS'
 _BSS ends
 	.data?

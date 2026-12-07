@@ -182,3 +182,12 @@ struct Client_Reg_Struc {
     USHORT Client_GS;       /* GS */
     USHORT Client_res6;     /*   (padding) */
 };
+
+/* _PageReserve() flags */
+#define PR_SYSTEM 0x80080000 /* anywhere in system arena */
+
+/* _PageCommit() flags */
+#define PC_FIXED     0x00000008
+#define PC_INCR      0x40000000
+#define PC_WRITEABLE 0x00020000
+

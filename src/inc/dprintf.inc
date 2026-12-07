@@ -62,7 +62,7 @@ local szTmp[12]:byte
 @@L335:
 	mov si,[fmt]
 nextchar:
-	lodsb
+	lodsb cs:[si]
 	or al,al
 	je done
 	cmp al,'%'
@@ -79,13 +79,13 @@ formatitem:
 	mov [longarg],dl
 	mov bl,1
 	mov cl,' '
-	cmp BYTE PTR [si],'-'
+	cmp BYTE PTR cs:[si],'-'
 	jne @F
 	dec bx
 	inc si
 @@:
 	mov [flag],bl
-	cmp BYTE PTR [si],'0'
+	cmp BYTE PTR cs:[si],'0'
 	jne @F
 	mov cl,'0'
 	inc si
@@ -93,8 +93,8 @@ formatitem:
 	mov [fill],cl
 	mov bx,dx
 
-	.while byte ptr [si] >= '0' && byte ptr [si] <= '9'
-		lodsb
+	.while byte ptr cs:[si] >= '0' && byte ptr cs:[si] <= '9'
+		lodsb cs:[si]
 		sub al,'0'
 		cbw
 		imul bx,bx,10		;bx*10
@@ -102,12 +102,12 @@ formatitem:
 	.endw
 
 	mov [size_],bx
-	cmp BYTE PTR [si],'l'
+	cmp BYTE PTR cs:[si],'l'
 	jne @F
 	mov [longarg],1
 	inc si
 @@:
-	lodsb
+	lodsb cs:[si]
 	mov [fmt],si
 	cmp al,'x'
 	je handle_x
@@ -206,8 +206,15 @@ handle_char:
 	call @F
 	mov al,10
 @@:
+	test [cs:cb.opts], OPT_COM1
+	jnz @F
 	mov ah,0eh
 	int 10h
+	retn
+@@:
+	mov ah,01
+	xor dx,dx
+	int 14h
 	retn
 
 dprintf ENDP
