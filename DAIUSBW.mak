@@ -24,8 +24,9 @@ OUTD=bvxd
 COPT=-q -mf -s -zl -ei -nt=_LTEXT -nc=CODE -DWIN_USB -DPKG_USB -Isrc\core -Isrc\inc -fo$(OUTD)\ 
 
 NAME1=DAIUSB.386
+NAME2=WIN4G.VXD
 
-ALL: $(OUTD) $(OUTD)\$(NAME1)
+ALL: $(OUTD) $(OUTD)\$(NAME1) $(OUTD)\$(NAME2)
 
 $(OUTD):
 	@mkdir $(OUTD)
@@ -50,12 +51,12 @@ COREOBJS=$(COREMODS:.\=bvxd\)
 $(OUTD)\$(NAME1): $(OUTD)\core.lib $(OUTD)\vxdent.obj $(OUTD)\platvxd.obj
 	@$(WATCOM)\binnt\wlink @<<
 format windows vxd
-name $(OUTD)/DAIUSB.386
-option nodefaultlibs, quiet, offset=0, map=bvxd/daiusb.map
+name $(OUTD)/$(NAME1)
+option nodefaultlibs, quiet, offset=0, map=$(OUTD)/daiusb.map
 lib $(WATCOM)/lib386/dos/clib3r.lib
 option description 'DAIDRV daiusb driver core'
 segment _LTEXT preload nondiscardable
-segment _LDATA preload nondiscardable
+segment _LDATA preload nondiscardable shared
 segment CONST  shared
 segment CONST2 shared
 segment _DATA  shared
@@ -74,7 +75,26 @@ $(OUTD)\platvxd.obj: src\vxd\platvxd.c
 	@$(WATCOM)\binnt\wcc386 -bt=windows $(COPT) $(COPTD) src\vxd\platvxd.c
 
 $(OUTD)\vxdent.obj: src\vxd\vxdent.asm
-	@jwasm -nologo -DPKG_USB $(AOPTD) -nt=_LTEXT -Isrc/inc -Fo$(OUTD)/vxdent.obj src/vxd/vxdent.asm
+	@jwasm -nologo -DPKG_USB $(AOPTD) -nt=_LTEXT -Isrc/inc -Fl$(OUTD)/ -Fo$(OUTD)/ src/vxd/vxdent.asm
+
+$(OUTD)\$(NAME2): $(OUTD)\win4g.obj $(OUTD)\w4gplat.obj
+	@$(WATCOM)\binnt\wlink @<<
+format windows vxd
+name $(OUTD)/$(NAME2)
+option nodefaultlibs, quiet, offset=0, map=$(OUTD)/win4g.map
+option description 'WIN4G moves PCI resources below 4G'
+segment _LTEXT preload nondiscardable
+segment _LDATA preload nondiscardable
+export WIN4G_DDB.1
+file $(OUTD)/win4g.obj
+file $(OUTD)/w4gplat.obj
+file $(OUTD)/winlib.obj
+file $(OUTD)/pci.obj
+file $(OUTD)/acpi.obj
+<<
+
+$(OUTD)\win4g.obj: src\vxd\win4g.asm
+	@jwasm -nologo -DPKG_USB $(AOPTD) -nt=_LTEXT -Isrc/inc -Fl$(OUTD)/ -Fo$(OUTD)/ src/vxd/win4g.asm
 
 clean: .SYMBOLIC
 	@del $(OUTD)\*.obj

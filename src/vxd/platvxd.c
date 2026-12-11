@@ -98,13 +98,13 @@ void plat_vol_saved(const void *recs, u32 len)
 }
 
 #ifdef _DEBUG
-/* DAIUSB: support int 41h, ax=0 */
+/* DAIUSB: support VMM_Out_Debug_Chr() */
 static void dbg_putc(char c);
 #pragma aux dbg_putc = \
-    "mov ax,0" \
-    "int 41h" \
-    parm [dl] \
-    modify exact [ax dl]
+    "int 20h" \
+    "dd 000100c3h" \
+    parm [al] \
+    modify exact [eax]
 #endif
 
 void plat_putc(char c)
@@ -1634,9 +1634,6 @@ void vxd_core_start_pnp(void)
 
 static int device_init(u32 vm, struct crs *c)
 {
-#ifdef _DEBUG
-    com_port = 0x3f8;
-#endif
     dprintf(("device_init: enter, core_up=%u\n", core_up));
     if (!core_up) core_start(vm, c, 0);
 #ifdef WIN_USB
@@ -1904,10 +1901,12 @@ static int static_boot;         /* Windows 95/98/ME: loaded by SYSTEM.INI device
 u32 __cdecl vxd_control(u32 msg, u32 vm, u32 edx, u32 esi, u32 edi)
 {
     (void)esi; (void)edi;
+#if 0
     /* /D: the life of the MS-DOS boxes (VM_Not_Executeable: EDX = the reason) */
     if (cb && (cb->opts & OPT_DEBUG) && msg >= 0x07 && msg <= 0x0C && vm != sysvm)
         kprintf("vxd: VM %08lx %s %08lx\n", vm, msg == 0x07 ? "create" : msg == 0x08 ? "critical init" :
                 msg == 0x09 ? "init" : msg == 0x0A ? "terminate" : msg == 0x0B ? "not executeable" : "destroy", edx);
+#endif
     switch (msg) {
     case 0x00:                  /* Sys_Critical_Init */
         //memset(bss_begin, 0, (u32)(bss_end - bss_begin));

@@ -1,13 +1,20 @@
 ; vxdent.asm - WINCORE.386 VxD entry: DDB, control dispatch, callback thunks
 ; and VMM/VxD service wrappers callable from C (cdecl).
+
         .386
-;_LTEXT segment para public "CODE" flat
-;_LTEXT ends
-_LDATA segment para public "CODE" flat
+
+_LTEXT segment para public "CODE" flat
+_LTEXT ends
+_LDATA segment para public "DATA" flat
 _LDATA ends
+
         .model flat
 
-include vxdsvc.inc
+        .xlist
+        .xcref
+        include vxdsvc.inc
+        .list
+        .cref
 
 ifndef PKG_USB
 ifndef PKG_AUDIO

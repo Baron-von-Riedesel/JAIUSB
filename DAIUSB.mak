@@ -8,11 +8,9 @@
 # - PL0 debugger support (deb386v.sys)
 # - unknown cmdline options are displayed
 #
-# As default, support for Windows enhanced mode is active. To create a
-# DOS-only variant, run "wmake -f DAIUSB.mak winenh=0"
-#
 # What may need to be adjusted:
-# - WATCOM: the root directory of Open Watcom.
+# - WATCOM: is the root directory of Open Watcom.
+# - VXDSUP: if support for VxD is to be enabled
 # - JWasm must be found in a directory of PATH; version must >= 2.21.
 # - all binaries used here are Win32 binaries. They run in DOS with the help
 #   of the HX DOS extender runtime.
@@ -27,8 +25,6 @@ AOPTD=-D_DEBUG -zf1 -Sg -D?KD
 DBGINC=-Isrc/inc
 !endif
 
-# if DAIUSB.SYS is to be made aware of Windows 3.1 enhanced mode;
-# this requires that DAIUSB.386 is generated ( DAIUSBW.MAK ).
 !ifndef WINENH
 WINENH=1
 !endif

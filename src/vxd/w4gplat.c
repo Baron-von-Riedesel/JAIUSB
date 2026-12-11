@@ -6,7 +6,8 @@
 
 u32 plat_mode = PM_VXD;
 struct wincb *cb;
-extern char bss_begin[], bss_end[];
+//extern char bss_begin[], bss_end[]; /* DAIUSB */
+extern char bss_begin[], _end[];
 u32 __cdecl w4g_map(u32 phys, u32 len);
 const char *__cdecl w4g_profile(const char *section, const char *key, const char *def);
 static u16 com;
@@ -37,7 +38,8 @@ void *plat_mmio(u32 phys, u32 len)
 void __cdecl w4g_init(void)
 {
     const char *d;
-    memset(bss_begin, 0, (u32)(bss_end - bss_begin));
+    //memset(bss_begin, 0, (u32)(bss_end - bss_begin));
+    memset(bss_begin, 0, (u32)(_end - bss_begin));
     d = w4g_profile("WIN4G", "Debug", "0");
     if (d && d[0] == '1') e9 = 1;
     if (d && (d[0] == 'C' || d[0] == 'c')) {

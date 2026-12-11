@@ -11,30 +11,31 @@
 ; Every request goes to the core through its INT 2Fh API (WINF_CDREQ), in DOS, Windows
 ; standard and 386 enhanced mode alike.
 ;
-; Build: nasm -f bin -o WINCD.SYS wincd.asm
-;        nasm -f bin -DPKG_USB -o WINUCD.SYS wincd.asm
+        .286
+        .model tiny
+        option dotname
 
-        bits 16
-        org 0
-
-%ifdef PKG_USB
-MPLEX           equ 0D4h        ; WINUSB.SYS
-%define DEVNAME 'WINUCD01'
-%define CORESYS 'WINUSB.SYS'
-%define CDSYS   'WINUCD'
-%else
-MPLEX           equ 0D3h        ; WINDISK.SYS
-%define DEVNAME 'WINCD001'
-%define CORESYS 'WINDISK.SYS'
-%define CDSYS   'WINCD'
-%endif
+ifdef PKG_USB
+MPLEX   equ 0D4h        ; DAIUSB.SYS
+DEVNAME equ <'DAIUCD01'>
+CORESYS equ <'DAIUSB.SYS'>
+CDSYS   equ <'DAIUCD'>
+else
+MPLEX   equ 0D3h        ; DAIDISK.SYS
+DEVNAME equ <'DAICD001'>
+CORESYS equ <'DAIDISK.SYS'>
+CDSYS   equ <'DAICD'>
+endif
 WINF_INFO       equ 0001h
 WINF_CDREQ      equ 0023h
 
-hdr:    dd -1
+        .code
+
+hdr label word
+        dd -1
         dw 0C800h               ; character device, IOCTL, open/close/removable media
-        dw strategy
-        dw interrupt
+        dw offset strategy
+        dw offset interrupt
         db DEVNAME
         dw 0                    ; reserved
         db 0                    ; drive letter (set by MSCDEX)
@@ -43,7 +44,7 @@ units   db 0                    ; number of drives
 reqptr  dd 0
 
 ; struct winapireq (32 bytes)
-req:
+req label byte
 req_fn          dw 0
 req_status      dw 0
 req_arg0        dd 0
@@ -55,11 +56,11 @@ req_buf         dd 0
 req_rsv         dd 0
 
 strategy:
-        mov [cs:reqptr], bx
-        mov [cs:reqptr+2], es
+        mov word ptr [cs:reqptr+0], bx
+        mov word ptr [cs:reqptr+2], es
         retf
 
-interrupt:
+interrupt proc
         pushf
         push ds
         push es
@@ -75,32 +76,32 @@ interrupt:
         cmp al, 3                       ; IOCTL input 0: address of the device header
         jne .core
         lds si, [es:bx+0Eh]
-        cmp byte [si], 0
+        cmp byte ptr [si], 0
         jne .core
-        mov word [si+1], hdr
+        mov word ptr [si+1], offset hdr
         mov [si+3], cs
-        mov word [es:bx+3], 0100h
+        mov word ptr [es:bx+3], 0100h
         jmp .done
 .core:
         ; the WINDISK core handles the request header and sets its status
-        mov word [cs:req_fn], WINF_CDREQ
-        mov word [cs:req_status], 0FFFFh
-        mov word [cs:req_buflen], 30
-        mov [cs:req_buf], bx
-        mov [cs:req_buf+2], es
+        mov word ptr [cs:req_fn], WINF_CDREQ
+        mov word ptr [cs:req_status], 0FFFFh
+        mov word ptr [cs:req_buflen], 30
+        mov word ptr [cs:req_buf+0], bx
+        mov word ptr [cs:req_buf+2], es
         push es
         push bx
         push cs
         pop es
-        mov bx, req
-        mov ax, (MPLEX << 8) | 01h
+        mov bx, offset req
+        mov ax, (MPLEX shl 8) or 01h
         int 2Fh
         pop bx
         pop es
-        cmp word [cs:req_status], 0
+        cmp word ptr [cs:req_status], 0
         je .done
-        mov word [es:bx+3], 8102h       ; error, done, drive not ready
-.done:
+        mov word ptr [es:bx+3], 8102h       ; error, done, drive not ready
+.done::
         pop si
         pop bx
         pop ax
@@ -108,22 +109,23 @@ interrupt:
         pop ds
         popf
         retf
+interrupt endp
 
-resident_end:
+resident_end label byte
 
 ; ---------------------------------------------------------------------------
 ; INIT: WINDISK.SYS must be loaded and have found CD/DVD drives
-info    times 64 db 0
+info    db 64 dup (0)
 
-init:
+init proc
         push cx
         push dx
         push di
         push cs
         pop ds
-        mov dx, msg_banner
+        mov dx, offset msg_banner
         call print
-        mov ax, MPLEX << 8
+        mov ax, MPLEX shl 8
         xor bx, bx
         push es
         int 2Fh
@@ -133,22 +135,22 @@ init:
         cmp bx, 3357h
         jne .nodisk
         ; number of CD/DVD drives: wininfo.ncd
-        mov word [req_fn], WINF_INFO
-        mov word [req_status], 0FFFFh
-        mov word [req_buflen], 64
-        mov word [req_buf], info
-        mov [req_buf+2], cs
+        mov word ptr [req_fn], WINF_INFO
+        mov word ptr [req_status], 0FFFFh
+        mov word ptr [req_buflen], 64
+        mov word ptr [req_buf+0], offset info
+        mov word ptr [req_buf+2], cs
         push es
         push cs
         pop es
-        mov bx, req
-        mov ax, (MPLEX << 8) | 01h
+        mov bx, offset req
+        mov ax, (MPLEX shl 8) or 01h
         int 2Fh
         pop es
-        cmp word [req_status], 0
+        cmp word ptr [req_status], 0
         jne .nodisk
         mov al, [info+13]
-%ifdef PKG_USB
+ifdef PKG_USB
         call parse_n                    ; /N:n
         test ah, ah
         jz .havecnt
@@ -158,45 +160,46 @@ init:
         jnz .setcnt
         mov al, 1                       ; one unit for a drive plugged in later
 .setcnt:
-%else
+else
         test al, al
         jz .nocd
-%endif
+endif
         mov [units], al
         add al, '0'
         mov [msg_n], al
-        mov dx, msg_ok
+        mov dx, offset msg_ok
         call print
         les bx, [reqptr]
-        mov byte [es:bx+0Dh], 0
-        mov word [es:bx+0Eh], resident_end
+        mov byte ptr [es:bx+0Dh], 0
+        mov word ptr [es:bx+0Eh], offset resident_end
         mov [es:bx+10h], cs
-        mov word [es:bx+3], 0100h
+        mov word ptr [es:bx+3], 0100h
         jmp .ret
 .nodisk:
-        mov dx, msg_nodisk
+        mov dx, offset msg_nodisk
         call print
         jmp .fail
-%ifndef PKG_USB
+ifndef PKG_USB
 .nocd:
-        mov dx, msg_nocd
+        mov dx, offset msg_nocd
         call print
-%endif
+endif
 .fail:
         les bx, [reqptr]
-        mov byte [es:bx+0Dh], 0
-        mov word [es:bx+0Eh], 0
+        mov byte ptr [es:bx+0Dh], 0
+        mov word ptr [es:bx+0Eh], 0
         mov [es:bx+10h], cs
-        mov word [es:bx+3], 810Ch
+        mov word ptr [es:bx+3], 810Ch
 .ret:
         pop di
         pop dx
         pop cx
-        jmp interrupt.done
+        jmp .done
+init endp
 
-%ifdef PKG_USB
+ifdef PKG_USB
 ; AH = n of /N:n on the DEVICE= line (1-8), 0 without it
-parse_n:
+parse_n proc
         push ds
         push si
         les bx, [cs:reqptr]
@@ -229,7 +232,8 @@ parse_n:
         pop ds
         mov al, [cs:info+13]
         ret
-%endif
+parse_n endp
+endif
 
 print:  push ax
         mov ah, 09h
@@ -237,14 +241,16 @@ print:  push ax
         pop ax
         ret
 
-%ifdef PKG_USB
-msg_banner      db 'WINUCD 1.0 - USB CD/DVD drives of WINUSB for MSCDEX', 13, 10, '$'
-%else
-msg_banner      db 'WINCD 1.0 - CD/DVD drives of WINDISK for MSCDEX', 13, 10, '$'
-%endif
+       .data
+ifdef PKG_USB
+msg_banner      db 'DAIUCD 1.0 - USB CD/DVD drives of DAIUSB for MSCDEX', 13, 10, '$'
+else
+msg_banner      db 'DAICD 1.0 - CD/DVD drives of DAIDISK for MSCDEX', 13, 10, '$'
+endif
 msg_ok          db CDSYS, ': device ', DEVNAME, ', '
 msg_n           db '0 unit(s)', 13, 10, '$'
 msg_nodisk      db CDSYS, ': ', CORESYS, ' is not loaded (it must come first in CONFIG.SYS)', 13, 10, '$'
-%ifndef PKG_USB
+ifndef PKG_USB
 msg_nocd        db CDSYS, ': no CD/DVD drive found, not installed', 13, 10, '$'
-%endif
+endif
+        end

@@ -6,10 +6,35 @@
   enhanced mode is active. So this variant is closer to the original
   approach of WinUSB. It's loaded by a line in CONFIG.SYS:
 
+
+  2. Installation
+
+   Add this line to CONFIG.SYS:
+
    DEVICE=DAIUSB.SYS [options]
 
    During initialization, DAIUSB.SYS expects to find DAIUCORE.BIN in its
-  directory and will load it.
+  directory and will load it. If Windows starts in enhanced mode, DAIUSB
+  will tell it to load DAIUSB.386.
 
-   DAIUSB.mak may be used to create binaries DAIUSB.SYS and DAIUCORE.BIN,
-  DAIUSBW.mak will create DAIUSB.386.
+   To replace the standard Windows 3.1 mouse driver by WINMOUSE.DRV, 
+  SYSTEM.INI must be edited: change line "mouse.drv=mouse.drv" to
+  "mouse.drv=winmouse.drv". Finally, copy WINMOUSE.DRV to the Windows
+  system directory.
+
+
+  3. Commandline Options for DAIUSB.SYS
+
+  DAIUSB accepts all cmdline options of JAIUSB.
+  Additionally, it handles:
+
+  /NOPS2    ignore PS/2 mouse in Windows Enhanced Mode
+
+
+  4. Creating the Binaries
+
+   The following makefiles are supplied:
+
+   - DAIUSB.mak creates binaries DAIUSB.SYS and DAIUCORE.BIN
+   - DAIUSBW.mak will create DAIUSB.386
+   - WINMOU.mak will create WINMOUSE.DRV

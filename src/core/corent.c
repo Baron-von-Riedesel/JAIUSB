@@ -2,8 +2,13 @@
 #include "core.h"
 
 #ifdef WIN_USB
+/* JAIUSB: modify driver name */
 //#define CORENAME "WINUSB"
-#define CORENAME "JAIUSB" /* JAIUSB */
+# ifdef JLM
+#define CORENAME "JAIUSB"
+# else
+#define CORENAME "DAIUSB"
+# endif
 #include "audio.h"
 #include "usb.h"
 #elif defined(WIN_AUDIO)
