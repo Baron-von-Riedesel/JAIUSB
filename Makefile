@@ -31,6 +31,7 @@ ALL: $(OUTD) $(OUTD)\$(NAME1) $(OUTD)\$(NAME2) $(OUTD)\tools\$(NAME3) $(OUTD)\to
 
 $(OUTD):
 	@mkdir $(OUTD)
+	@mkdir $(OUTD)\Tools
 
 $(OUTD)\Tools:
 	@mkdir $(OUTD)\Tools
@@ -49,7 +50,7 @@ COREOBJS=$(COREMODS:.\=bjlm\)
 	@$(WATCOM)\binnt\wcc386 -bt=windows $(COPT) $(COPTD) -I$(INCDIR) $<
 
 {src\tools\}.c{$(OUTD)\Tools}.obj:
-	@$(WATCOM)\binnt\wcc -q -ml -bt=dos -DJLM -ox -wx -Isrc/inc -Isrc/tools -fo=$(OUTD)/tools/ -I$(INCDIR) $<
+	@$(WATCOM)\binnt\wcc -q -ml -bt=dos -DJAI -ox -wx -Isrc/inc -Isrc/tools -fo=$(OUTD)/tools/ -I$(INCDIR) $<
 
 $(OUTD)\$(NAME1): $(OUTD)\core.lib $(OUTD)\jlment.obj $(OUTD)\platjlm.obj
 	@jwlink name $(OUTD)/JAIUCORE.DLL @<<
@@ -99,7 +100,7 @@ option q, m=$(OUTD)/tools/dskbench.map, stack=4096
 <<
 
 $(OUTD)\Tools\dskbench.obj: src\tools\dskbench.c
-	@$(WATCOM)\binnt\wcc -q -ms -bt=dos -DJLM -ox -wx -Isrc/inc -Isrc/tools -fo=$*.obj -I$(INCDIR) src\tools\dskbench.c
+	@$(WATCOM)\binnt\wcc -q -ms -bt=dos -DJAI -ox -wx -Isrc/inc -Isrc/tools -fo=$*.obj -I$(INCDIR) src\tools\dskbench.c
 
 clean: .SYMBOLIC
 	@del $(OUTD)\*.obj

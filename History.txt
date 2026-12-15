@@ -5,6 +5,7 @@
   - cmdline option /SD added.
   - fixed: _PageCommitPhys() didn't set "writeable" flag.
   - DAIUSB variant added.
+  - JAI4G.EXE added.
 
   v1.2, 25.11.2026
 

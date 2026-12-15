@@ -42,6 +42,7 @@ ALL: $(OUTD) $(OUTD)\$(NAME1) $(OUTD)\$(NAME2) $(OUTD)\tools\$(NAME3)
 
 $(OUTD):
 	@mkdir $(OUTD)
+	@mkdir $(OUTD)\Tools
 
 $(OUTD)\Tools:
 	@mkdir $(OUTD)\Tools
@@ -60,7 +61,7 @@ COREOBJS=$(COREMODS:.\=bdos\)
 	@$(WATCOM)\binnt\wcc386 -bt=windows $(COPT) $(COPTD) -I$(INCDIR) $<
 
 {src\tools\}.c{$(OUTD)\Tools}.obj:
-	@$(WATCOM)\binnt\wcc -q -ml -bt=dos -ox -wx -Isrc/inc -Isrc/tools -fo=$(OUTD)/tools/ -I$(INCDIR) $<
+	@$(WATCOM)\binnt\wcc -q -ml -bt=dos -DDAI -ox -wx -Isrc/inc -Isrc/tools -fo=$(OUTD)/tools/ -I$(INCDIR) $<
 
 $(OUTD)\$(NAME1): $(OUTD)\core.lib $(OUTD)\dosent.obj $(OUTD)\platdos.obj
 	@$(WATCOM)\binnt\wlink name $(OUTD)/DAIUCORE.BIN @<<

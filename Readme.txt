@@ -83,10 +83,17 @@
   system.
 
 
-  5. JAIInfo
+  5. Tools
+  
+  5.1 JAIInfo
 
-   This tool displays JAIUSB's current status. It may also be used for a
+   JAIInfo displays JAIUSB's current status. It may also be used for a
    "safe" removal of USB sticks. Run "jaiinfo -?" to see its options.
+
+  5.2 JAI4G
+
+   JAI4G may remap controllers whose base address is beyond the 4G border
+   below that border.
 
 
   6. Creating the binaries
@@ -102,7 +109,8 @@
   winapi.h to winapi.inc, hence it's only needed if file winapi.h has been
   changed. It's a Win32 binary, but may run in DOS with the help of the HX
   DOS extender.
-   Makefile will create JAIUCORE.DLL, JAIUSB.SYS and JAIINFO.EXE.
+   Makefile will create JAIUCORE.DLL, JAIUSB.SYS and JAIINFO.EXE, JAI4G.mak
+  is to create JAI4G.EXE.
 
   7. License
 

@@ -1,5 +1,5 @@
-/* w4gplat.c - platform services of WIN4G.VXD: the PCI relocation of pci.c running in
-   Sys_Critical_Init of Windows 95/98/ME. SYSTEM.INI [WIN4G] Debug=1 writes the log to
+/* d4gplat.c - platform services of DAI4G.VXD: the PCI relocation of pci.c running in
+   Sys_Critical_Init of Windows 95/98/ME. SYSTEM.INI [DAI4G] Debug=1 writes the log to
    port E9h (Bochs/QEMU debug console), Debug=COM1 to the first serial port. All4G=1 moves the
    resources of every device, not only of the ones WINDRV drives. */
 #include "core.h"
@@ -8,8 +8,8 @@ u32 plat_mode = PM_VXD;
 struct wincb *cb;
 //extern char bss_begin[], bss_end[]; /* DAIUSB */
 extern char bss_begin[], _end[];
-u32 __cdecl w4g_map(u32 phys, u32 len);
-const char *__cdecl w4g_profile(const char *section, const char *key, const char *def);
+u32 __cdecl d4g_map(u32 phys, u32 len);
+const char *__cdecl d4g_profile(const char *section, const char *key, const char *def);
 static u16 com;
 static u8 e9;
 
@@ -31,16 +31,16 @@ void plat_udelay(u32 us)
 
 void *plat_mmio(u32 phys, u32 len)
 {
-    u32 lin = w4g_map(phys, len);
+    u32 lin = d4g_map(phys, len);
     return lin == 0xFFFFFFFFUL ? NULL : (void *)lin;
 }
 
-void __cdecl w4g_init(void)
+void __cdecl d4g_init(void)
 {
     const char *d;
     //memset(bss_begin, 0, (u32)(bss_end - bss_begin));
     memset(bss_begin, 0, (u32)(_end - bss_begin));
-    d = w4g_profile("WIN4G", "Debug", "0");
+    d = d4g_profile("DAI4G", "Debug", "0");
     if (d && d[0] == '1') e9 = 1;
     if (d && (d[0] == 'C' || d[0] == 'c')) {
         com = 0x3F8;
@@ -52,7 +52,7 @@ void __cdecl w4g_init(void)
     }
     dbg_level = (e9 || com) ? 1 : 0;
     log_init();
-    d = w4g_profile("WIN4G", "All4G", "0");
-    kprintf("WIN4G: PCI resources above 4G\n");
+    d = d4g_profile("DAI4G", "All4G", "0");
+    kprintf("DAI4G: PCI resources above 4G\n");
     pci_relocate_all(d && d[0] == '1');
 }

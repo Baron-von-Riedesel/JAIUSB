@@ -1,5 +1,5 @@
 
-# OW Makefile to create DAIUSB.386
+# OW Makefile to create DAIUSB.386 & DAI4G.VXD
 #
 # What may need to be adjusted:
 # - WATCOM: is the root directory of Open Watcom.
@@ -24,7 +24,7 @@ OUTD=bvxd
 COPT=-q -mf -s -zl -ei -nt=_LTEXT -nc=CODE -DWIN_USB -DPKG_USB -Isrc\core -Isrc\inc -fo$(OUTD)\ 
 
 NAME1=DAIUSB.386
-NAME2=WIN4G.VXD
+NAME2=DAI4G.VXD
 
 ALL: $(OUTD) $(OUTD)\$(NAME1) $(OUTD)\$(NAME2)
 
@@ -48,6 +48,9 @@ COREOBJS=$(COREMODS:.\=bvxd\)
 {src\vxd\}.c{$(OUTD)}.obj:
 	@$(WATCOM)\binnt\wcc386 -bt=windows $(COPT) $(COPTD) -I$(INCDIR) $<
 
+# create the VxD: note that data objects have to be shared;
+# wlink will add this flag only if ALL segments of the object are "shared"
+
 $(OUTD)\$(NAME1): $(OUTD)\core.lib $(OUTD)\vxdent.obj $(OUTD)\platvxd.obj
 	@$(WATCOM)\binnt\wlink @<<
 format windows vxd
@@ -57,9 +60,9 @@ lib $(WATCOM)/lib386/dos/clib3r.lib
 option description 'DAIDRV daiusb driver core'
 segment _LTEXT preload nondiscardable
 segment _LDATA preload nondiscardable shared
+segment _DATA  shared
 segment CONST  shared
 segment CONST2 shared
-segment _DATA  shared
 segment _BSS   shared
 export DAICORE_DDB.1
 file $(OUTD)/vxdent.obj
@@ -77,24 +80,24 @@ $(OUTD)\platvxd.obj: src\vxd\platvxd.c
 $(OUTD)\vxdent.obj: src\vxd\vxdent.asm
 	@jwasm -nologo -DPKG_USB $(AOPTD) -nt=_LTEXT -Isrc/inc -Fl$(OUTD)/ -Fo$(OUTD)/ src/vxd/vxdent.asm
 
-$(OUTD)\$(NAME2): $(OUTD)\win4g.obj $(OUTD)\w4gplat.obj
+$(OUTD)\$(NAME2): $(OUTD)\dai4g.obj $(OUTD)\d4gplat.obj
 	@$(WATCOM)\binnt\wlink @<<
 format windows vxd
 name $(OUTD)/$(NAME2)
-option nodefaultlibs, quiet, offset=0, map=$(OUTD)/win4g.map
-option description 'WIN4G moves PCI resources below 4G'
+option nodefaultlibs, quiet, offset=0, map=$(OUTD)/dai4g.map
+option description 'DAI4G moves PCI resources below 4G'
 segment _LTEXT preload nondiscardable
-segment _LDATA preload nondiscardable
-export WIN4G_DDB.1
-file $(OUTD)/win4g.obj
-file $(OUTD)/w4gplat.obj
+segment _LDATA preload nondiscardable shared
+export DAI4G_DDB.1
+file $(OUTD)/dai4g.obj
+file $(OUTD)/d4gplat.obj
 file $(OUTD)/winlib.obj
 file $(OUTD)/pci.obj
 file $(OUTD)/acpi.obj
 <<
 
-$(OUTD)\win4g.obj: src\vxd\win4g.asm
-	@jwasm -nologo -DPKG_USB $(AOPTD) -nt=_LTEXT -Isrc/inc -Fl$(OUTD)/ -Fo$(OUTD)/ src/vxd/win4g.asm
+$(OUTD)\dai4g.obj: src\vxd\dai4g.asm
+	@jwasm -nologo -DPKG_USB $(AOPTD) -nt=_LTEXT -Isrc/inc -Fl$(OUTD)/ -Fo$(OUTD)/ src/vxd/dai4g.asm
 
 clean: .SYMBOLIC
 	@del $(OUTD)\*.obj

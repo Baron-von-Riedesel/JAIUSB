@@ -143,6 +143,9 @@ void *plat_mmio(u32 phys, u32 len)
 {
     //u32 first = phys & ~4095UL, pages, lin;
     u32 pages, lin;
+    /* don't translate addresses in conv. memory */
+    if ( phys < 0x100000 )
+        return( (void *)phys );
     pages = (len + 4095) >> 12;
     lin = PageReserve(PR_SYSTEM, pages, PC_FIXED );
     if ( lin != -1 )
