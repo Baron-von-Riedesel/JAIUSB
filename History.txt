@@ -1,7 +1,7 @@
 
   v1.3, 
 
-  - unknown cmdline options are reported.
+  - unknown cmdline options are displayed.
   - cmdline option /SD added.
   - fixed: _PageCommitPhys() didn't set "writeable" flag.
   - DAIUSB variant added.

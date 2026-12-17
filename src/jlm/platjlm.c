@@ -99,6 +99,12 @@ void plat_screen(int on)
     scr_on = on;
 }
 
+/* DOS and Windows 3.x: /SPEED:n at the start, WINWHEEL.EXE sets the one USBTREE saved */
+void plat_mspeed_saved(u32 pct)
+{
+    (void)pct;
+}
+
 void plat_putc(char c)
 {
     if (c == '\n') plat_putc('\r');
@@ -507,6 +513,7 @@ void plat_mouse(int dx, int dy, int dz, int dw, int buttons)
 {
     (void)dw;
     if (cb->opts & OPT_NOKBC) return;
+    mouse_speed(&dx, &dy);
     if (dz && !(cb->wheel_ctl & 1))
         wheel_to_keys(dz);              /* scroll through the cursor keys (pre-wheel software) */
     m_dx += dx; m_dy += dy; m_dz += dz;

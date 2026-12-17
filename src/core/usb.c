@@ -1023,6 +1023,7 @@ static void tree_hub(struct usb_hub *h, struct winusbnode *out, int max, int *n,
 
 int usb_api(struct winapireq *r, u8 *buf)
 {
+    dprintf(("usb_api: r-fn=%u\n", r->fn ));
     switch (r->fn) {
     case WINF_USBTREE:
     {
@@ -1076,14 +1077,12 @@ int usb_api(struct winapireq *r, u8 *buf)
         if (r->arg0 == 4) dbg_level = r->arg1;
         if (r->arg0 == 5) {
             /* pointer speed of the mice and touchpads, percent (USBTREE, WINWHEEL) */
-#if 0
             struct windos *w = (struct windos *)((u8 *)cb + WIN_DOSOFF);
             if (r->arg1 != 0xFFFFFFFFUL) {
                 w->mspeed = (u8)(MIN(MAX(r->arg1, 25), 400) / 2);
                 plat_mspeed_saved((u32)w->mspeed * 2);
             }
             r->retlen = w->mspeed ? (u32)w->mspeed * 2 : 100;
-#endif
         }
         return WINE_OK;
     }

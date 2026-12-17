@@ -2270,6 +2270,22 @@ nextchr:
         call print
         ret
 badoption endp
+
+getnum proc
+        xor ax, ax
+.sd:    movzx dx, byte ptr [si]
+        sub dl, '0'
+        jc .se
+        cmp dl, 9
+        ja .se
+        imul ax, ax, 10
+        add ax, dx
+        inc si
+        jmp .sd
+.se:
+        ret
+getnum endp        
+
 ; ---------------------------------------------------------------------------
 parse_cmdline proc
         les si, [cmdline]
@@ -2320,24 +2336,37 @@ parse_cmdline proc
 .tn:    inc si
         jmp .tk
 .te:    mov [tok+di], 0
+
+ifdef PKG_USB
+        cmp dword ptr [tok], 'EEPS'    ; /SPEED:n  pointer speed, 25..400 percent
+        jne .nspd
+        cmp word ptr [tok+4], ':D'
+        jne .nspd
+        push si
+        mov si, offset tok+6
+        call getnum
+        cmp ax, 25
+        jae @F
+        mov ax, 25
+@@:     cmp ax, 400
+        jbe @F
+        mov ax, 400
+@@:     shr ax, 1
+        mov [wdos.mspeed], al
+        pop si
+        jmp .o
+.nspd:
+endif
         cmp word ptr [tok], ':R'
         jne .tab
-        mov al, [tok+2]
-        sub al, '0'
-        cmp al, 9
-        ja .o
-        mov ah, [tok+3]
-        sub ah, '0'
-        cmp ah, 9
-        ja .one
-        mov bl, 10
-        mul bl
-        add al, [tok+3]
-        sub al, '0'
-.one:   cmp al, WIN_MAXUNITS
-        jbe .st
+        push si
+        mov si, offset tok+2
+        call getnum
+.one:   cmp ax, WIN_MAXUNITS
+        jbe @F
         mov al, WIN_MAXUNITS
-.st:    mov [cb.slotreq], al
+@@:     mov [cb.slotreq], al
+        pop si
         jmp .o
 
 .tab:   push si

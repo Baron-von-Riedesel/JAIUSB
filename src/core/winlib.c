@@ -252,6 +252,7 @@ void mouse_speed(int *dx, int *dy)
     static s32 rx, ry;
     u32 pct = cb ? (u32)((struct windos *)((u8 *)cb + WIN_DOSOFF))->mspeed * 2 : 0;
     s32 x, y;
+    dprintf(("mouse_speed: pct=%u\n", pct));
     if (!pct || pct == 100) return;
     x = *dx * (s32)pct + rx;
     y = *dy * (s32)pct + ry;
